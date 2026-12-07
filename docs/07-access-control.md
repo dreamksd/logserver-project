@@ -6,13 +6,13 @@
 flowchart LR
     U["사용자 브라우저"] -- "HTTPS 443" --> NG["Nginx<br/>TLS 종료, 접근 IP 제한"]
     NG -- "/ → 5601" --> OSD["OpenSearch Dashboards"]
-    NG -- "/api → 8000" --> API["SOC API (FastAPI)"]
+    NG -- "/api/v1 → 8000" --> API["SOC API (FastAPI)"]
     OSD -- "사용자 자격 위임" --> SEC["OpenSearch Security Plugin<br/>authc: internal + LDAP<br/>authz: LDAP 그룹 → 역할"]
     API -- "LDAP bind 인증 → JWT 발급" --> AD[("Active Directory / LDAP<br/>LDAPS 636")]
     SEC -- "LDAPS 636" --> AD
     API -- "서비스 계정(최소 권한)" --> SEC
     API --> PG[("PostgreSQL<br/>users, roles, audit")]
-    SEC --> AUD[("security-auditlog-*")]
+    SEC --> AUD[("siem-audit-security-*")]
     API --> AUD2[("siem-audit-*")]
 ```
 
@@ -35,7 +35,7 @@ flowchart LR
 | `siem_analyst` (관제 담당자) | 관제요원 | 로그 인덱스 읽기, 경보 확인(Ack), Findings 조회, 대시보드 저장(Private 테넌트) | 티켓 처리·할당·메모, 억제 규칙 요청, 룰 draft 작성 |
 | `siem_operator` (시스템/네트워크 운영자) | 서버·네트워크 담당 | 담당 범주 인덱스만 읽기(예: `network-*`, `fw-*` 또는 `system-*`) + DLS로 담당 자산만 | 담당 자산 관련 티켓 조회·의견 |
 | `siem_viewer` (조회 사용자) | 경영진, 감사 | 대시보드 읽기 전용, `event.original` 필드 비노출(FLS), `user.name` 마스킹 | 보고서 조회 |
-| `siem_auditor` (감사자) | 내부 감사 | `security-auditlog-*`, `siem-audit-*` 읽기 | 감사 로그 조회 |
+| `siem_auditor` (감사자) | 내부 감사 | `siem-audit-*` 읽기 (Security 감사 `siem-audit-security-*` 포함) | 감사 로그 조회 |
 
 ### 15.2.1 Security 플러그인 역할 정의 (`/etc/opensearch/opensearch-security/roles.yml`)
 
@@ -91,7 +91,7 @@ siem_auditor:
   reserved: false
   cluster_permissions: ["cluster_composite_ops_ro"]
   index_permissions:
-    - index_patterns: ["security-auditlog-*", "siem-audit-*"]
+    - index_patterns: ["siem-audit-*"]   # siem-audit-security-*(Security 감사) + siem-audit-YYYY.MM(SOC API 감사)
       allowed_actions: ["read"]
 
 dataprepper_writer_role:
@@ -257,7 +257,8 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
     }
-    location /api/ {
+    # Dashboards도 /api/saved_objects, /api/status 등 /api/* 경로를 사용하므로 SOC API는 /api/v1/ 로 한정
+    location /api/v1/ {
         proxy_pass http://127.0.0.1:8000;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         client_max_body_size 20m;
@@ -299,7 +300,7 @@ def require_perm(perm: str):
 
 | 대상 | 수집 방법 | 저장 |
 |---|---|---|
-| OpenSearch 접근·설정 변경 | Security 플러그인 Audit logging(`plugins.security.audit.type: internal_opensearch`), REST/Transport 카테고리: `FAILED_LOGIN`, `AUTHENTICATED`(선택), `MISSING_PRIVILEGES`, `GRANTED_PRIVILEGES`(관리 API 한정), `SSL_EXCEPTION`, `INDEX_EVENT`(삭제·설정 변경), Compliance: 설정 변경 기록 | `security-auditlog-YYYY.MM.dd` (ISM 365일[가정]) |
+| OpenSearch 접근·설정 변경 | Security 플러그인 Audit logging(`plugins.security.audit.type: internal_opensearch`), REST/Transport 카테고리: `FAILED_LOGIN`, `AUTHENTICATED`(선택), `MISSING_PRIVILEGES`, `GRANTED_PRIVILEGES`(관리 API 한정), `SSL_EXCEPTION`, `INDEX_EVENT`(삭제·설정 변경), Compliance: 설정 변경 기록 | `siem-audit-security-YYYY.MM.dd` (`plugins.security.audit.config.index`로 변경, ISM `siem-meta-365d`) |
 | SOC API 사용자 행위 | 미들웨어: 사용자, 역할, 원격 IP, 메서드, 경로, 대상 ID, 변경 전/후(diff), 결과 | PostgreSQL `audit_logs` + `siem-audit-*` |
 | OS 관리자 작업 | auditd(sudo, 설정 파일 watch), 점프서버 세션 기록 | `system-linux-audit-*` |
 | 룰·파서 변경 | Git 커밋 이력 + 배포 이력 테이블 | Git, PostgreSQL `deployments` |

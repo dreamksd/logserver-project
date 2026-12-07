@@ -61,6 +61,8 @@ plugins.security.authcz.admin_dn:
 plugins.security.nodes_dn:
   - "CN=siem-os*.corp.local,OU=SOC,O=Corp,C=KR"
 plugins.security.audit.type: internal_opensearch
+# 기본값 security-auditlog-YYYY.MM.dd 는 로그용 security-* 템플릿·ISM(30일)에 걸리므로 이름 변경
+plugins.security.audit.config.index: "'siem-audit-security-'YYYY.MM.dd"
 plugins.security.enable_snapshot_restore_privilege: true
 plugins.security.check_snapshot_restore_write_privileges: true
 plugins.security.restapi.roles_enabled: ["all_access", "security_rest_api_access"]
@@ -485,6 +487,9 @@ PUT _plugins/_ism/policies/siem-logs-30d
 ```
 
 `siem-alerts-*`, `siem-audit-*`는 별도 정책 `siem-meta-365d`(delete 365d)를 적용한다.
+
+> - Security 플러그인 감사 로그의 기본 인덱스명 `security-auditlog-YYYY.MM.dd`는 `security-*` 패턴(로그용 템플릿, `siem-logs-30d`)과 겹쳐 30일 후 삭제된다. 그래서 9.1절에서 `plugins.security.audit.config.index`를 `'siem-audit-security-'YYYY.MM.dd`로 바꾸어 `siem-meta-365d`와 `siem_auditor` 권한(`siem-audit-*`)이 적용되게 한다. SOC API 감사 로그(`siem-audit-YYYY.MM`)와는 이름으로 구분된다.
+> - `ism_template`은 인덱스 `creation_date`가 정책 등록(갱신) 시각 이후인 인덱스에만 자동 적용된다. 기존 데이터를 reindex로 이전하면서 `index.creation_date`를 과거 날짜로 지정한 인덱스는 `POST _plugins/_ism/add/<pattern>`으로 직접 정책을 붙인다. (OpenSearch 3.9.0 테스트 서버 실측)
 
 ISM 운영 명령:
 

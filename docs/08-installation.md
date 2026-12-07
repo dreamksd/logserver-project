@@ -11,7 +11,7 @@
 | 파일시스템 | XFS | 데이터 디스크 별도 LV |
 | SELinux | Enforcing 유지 | 비표준 포트/경로는 정책 추가 (16.10절) |
 | 암호화 정책 | `update-crypto-policies` DEFAULT | TLS 1.2+ |
-| 대안 | RHEL 10, AlmaLinux 10, Oracle Linux 10 | OpenSearch 공식 호환 OS 목록은 버전별 문서 확인 [확인 필요] |
+| 대안 | RHEL 10, AlmaLinux 10, Oracle Linux 10 | OpenSearch 공식 호환 OS 목록에 Rocky/RHEL 10은 없음(공식 미검증, 부록 V-01) → PoC 설치 검증 후 확정 |
 
 ## 16.2 서버별 권장 사양
 
@@ -264,7 +264,8 @@ curl -sk -u dpadmin:change-me https://127.0.0.1:4900/list     # 파이프라인 
 ### 16.8.1 Linux (수집 서버 및 에이전트)
 
 ```bash
-# 방법 A: 공식 저장소 (Rocky 10 경로 제공 여부 확인 [확인 필요])
+# 방법 A: 공식 저장소 — 설치 문서에 Rocky 10 명시는 없으나 rockylinux/10 저장소 메타데이터 존재(2026-12-07 확인).
+#         설치 결과로 검증 [확인 필요]
 cat > /etc/yum.repos.d/fluent-bit.repo <<'EOF'
 [fluent-bit]
 name = Fluent Bit
