@@ -6,7 +6,7 @@
 flowchart LR
     U["사용자 브라우저"] -- "HTTPS 443" --> NG["Nginx<br/>TLS 종료, 접근 IP 제한"]
     NG -- "/ → 5601" --> OSD["OpenSearch Dashboards"]
-    NG -- "/api/v1 → 8000" --> API["SOC API (FastAPI)"]
+    NG -- "/soc-api → 8000 (/api/v1)" --> API["SOC API (FastAPI)"]
     OSD -- "사용자 자격 위임" --> SEC["OpenSearch Security Plugin<br/>authc: internal + LDAP<br/>authz: LDAP 그룹 → 역할"]
     API -- "LDAP bind 인증 → JWT 발급" --> AD[("Active Directory / LDAP<br/>LDAPS 636")]
     SEC -- "LDAPS 636" --> AD
@@ -257,9 +257,12 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
     }
-    # Dashboards도 /api/saved_objects, /api/status 등 /api/* 경로를 사용하므로 SOC API는 /api/v1/ 로 한정
-    location /api/v1/ {
-        proxy_pass http://127.0.0.1:8000;
+    # SOC API는 별도 접두어 /soc-api/ 로 노출한다. Dashboards는 /api/* (saved_objects, status 등)와
+    # /api/v1/{auth,alerts,rules,configuration,...}(Security·Alerting 플러그인)를 사용하므로, 17.2절 SOC API
+    # (Base /api/v1: /auth, /alerts, /rules ...)를 같은 호스트의 /api/ 아래에 두면 경로가 충돌한다.
+    # 외부 /soc-api/<path> → FastAPI /api/v1/<path> (OpenAPI 문서: /soc-api/docs → 앱에서 docs_url 조정)
+    location /soc-api/ {
+        proxy_pass http://127.0.0.1:8000/api/v1/;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         client_max_body_size 20m;
     }
