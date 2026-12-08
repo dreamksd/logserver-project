@@ -685,10 +685,10 @@ id: 2b6c4f1e-9e0f-4a3e-8f8d-0d1c1a2b3c4d
 status: stable
 description: Security 이벤트 로그 삭제(1102) 탐지
 references:
-  - https://attack.mitre.org/techniques/T1070/001/
+  - https://attack.mitre.org/techniques/T1685/005/
 tags:
-  - attack.defense-evasion
-  - attack.t1070.001
+  - attack.defense-impairment   # ATT&CK v20 TA0112 (구 attack.defense-evasion)
+  - attack.t1685.005            # 구 T1070.001 (v20 에서 폐기 → 대체)
 logsource:
   product: windows
   service: security
@@ -720,7 +720,23 @@ stateDiagram-v2
 
 ## 12. MITRE ATT&CK 매핑
 
-> 기술(Technique) ID는 MITRE ATT&CK Enterprise 매트릭스 기준이며, 구축 시점의 최신 버전에서 ID·명칭 변경 여부를 재확인한다.
+> 기술(Technique) ID는 **MITRE ATT&CK Enterprise v20.1 (2026-11-05)** 기준이다. 공식 STIX 데이터
+> (https://github.com/mitre-attack/attack-stix-data `enterprise-attack.json`)의 `x-mitre-matrix` 전술 순서와
+> `revoked-by` 관계로 검증했다. 버전이 올라가면 같은 방법으로 ID·명칭 변경 여부를 재확인한다.
+>
+> **v20 주요 변경 (본 설계 반영)**
+>
+> | 이전 | v20.1 | 영향 룰 |
+> |---|---|---|
+> | TA0005 Defense Evasion | **TA0005 Stealth**(명칭 변경) + **TA0112 Defense Impairment**(신설, 방어 수단 무력화 기법 이관) | 014, 020, 023, 025 |
+> | T1562 Impair Defenses | T1685 Disable or Modify Tools | 025 |
+> | T1562.004 Disable or Modify System Firewall | T1686 Disable or Modify System Firewall (네트워크 장비: T1686.002) | 014 |
+> | T1070.001 Clear Windows Event Logs | T1685.005 | 020 |
+> | T1070.002 Clear Linux or Mac System Logs | T1685.006 | 020 |
+> | T1562.002 Disable Windows Event Logging | T1685.001 Disable or Modify Windows Event Log | 020 |
+> | T1562.012 Disable or Modify Linux Audit System | T1685.004 Disable or Modify Linux Audit System Log | 020 |
+>
+> 폐기(revoked) ID는 탐지 룰 저장 시 공식 대체 ID로 자동 변환한다. Sigma 룰의 `attack.*` 태그 명칭은 SigmaHQ 규약의 v20 반영 여부를 확인 후 맞춘다. [확인 필요]
 
 ### 12.1 시나리오별 매핑
 
@@ -739,18 +755,18 @@ stateDiagram-v2
 | DET-011 | SQL Injection | Initial Access (TA0001) | T1190 Exploit Public-Facing Application | Medium/Critical | SA |
 | DET-012 | XSS | Initial Access (TA0001), Execution (TA0002) | T1190, T1059.007 JavaScript | Medium | SA |
 | DET-013 | Directory Traversal | Initial Access (TA0001), Discovery (TA0007) | T1190, T1083 File and Directory Discovery | Medium | SA |
-| DET-014 | 방화벽 정책 우회/변경 | Defense Evasion (TA0005) | T1562.004 Disable or Modify System Firewall, T1572 Protocol Tunneling | High | PY+DOC |
+| DET-014 | 방화벽 정책 우회/변경 | Defense Impairment (TA0112) | T1686 Disable or Modify System Firewall (T1686.002 Network Device Firewall), T1572 Protocol Tunneling | High | PY+DOC |
 | DET-015 | VPN 비정상 접속 | Initial Access (TA0001) | T1133 External Remote Services, T1078 Valid Accounts | High | PY |
 | DET-016 | 권한 상승 | Privilege Escalation (TA0004), Persistence (TA0003) | T1098 Account Manipulation, T1548.003 Sudo and Sudo Caching | Critical | DOC |
 | DET-017 | 중요 시스템 접근 | Lateral Movement (TA0008), Collection (TA0009) | T1021 Remote Services, T1078 Valid Accounts | High | DOC |
 | DET-018 | 대량 데이터 전송 | Exfiltration (TA0010) | T1048 Exfiltration Over Alternative Protocol, T1567 Exfiltration Over Web Service, T1030 Data Transfer Size Limits | High | BKT+PY |
 | DET-019 | 악성코드 탐지 | Execution (TA0002) | T1204 User Execution, T1566 Phishing(메일 유입 시) | High | DOC+BKT |
-| DET-020 | 로그 삭제/변조 | Defense Evasion (TA0005) | T1070.001 Clear Windows Event Logs, T1070.002 Clear Linux or Mac System Logs, T1562.002 Disable Windows Event Logging, T1562.012 Disable or Modify Linux Audit System | Critical | SA |
+| DET-020 | 로그 삭제/변조 | Defense Impairment (TA0112) | T1685.005 Clear Windows Event Logs, T1685.006 Clear Linux or Mac System Logs, T1685.001 Disable or Modify Windows Event Log, T1685.004 Disable or Modify Linux Audit System Log | Critical | SA |
 | DET-021 | 신규 계정 생성 | Persistence (TA0003) | T1136.001 Local Account, T1136.002 Domain Account | Medium | DOC+PY |
 | DET-022 | 예약 작업/서비스 등록 | Persistence (TA0003), Execution (TA0002) | T1053.005 Scheduled Task, T1053.003 Cron, T1543.003 Windows Service | High | SA |
-| DET-023 | 의심 PowerShell | Execution (TA0002), Defense Evasion (TA0005) | T1059.001 PowerShell, T1027 Obfuscated Files or Information | High | SA |
+| DET-023 | 의심 PowerShell | Execution (TA0002), Stealth (TA0005) | T1059.001 PowerShell, T1027 Obfuscated Files or Information | High | SA |
 | DET-024 | 웹쉘 | Persistence (TA0003) | T1505.003 Web Shell | Critical | SA+PY |
-| DET-025 | 로그 수집 중단 | Defense Evasion (TA0005) | T1562 Impair Defenses (탐지 공백 관점) | Medium | PY |
+| DET-025 | 로그 수집 중단 | Defense Impairment (TA0112) | T1685 Disable or Modify Tools (탐지 공백 관점) | Medium | PY |
 
 ### 12.2 Tactic별 커버리지
 
@@ -759,16 +775,20 @@ stateDiagram-v2
 | Reconnaissance | 1 | 006 |
 | Initial Access | 6 | 002, 005, 011, 012, 013, 015 |
 | Execution | 4 | 012, 019, 022, 023 |
-| Persistence | 6 | 004, 016, 021, 022, 024 |
+| Persistence | 5 | 004, 016, 021, 022, 024 |
 | Privilege Escalation | 2 | 004, 016 |
-| Defense Evasion | 4 | 014, 020, 023, 025 |
+| Stealth (TA0005) | 1 | 023 |
+| Defense Impairment (TA0112) | 3 | 014, 020, 025 |
 | Credential Access | 3 | 001, 002, 003 |
 | Discovery | 2 | 006, 013 |
 | Lateral Movement | 2 | 007, 017 |
 | Collection | 1 | 017 |
 | Command and Control | 3 | 008, 009, 010 |
 | Exfiltration | 2 | 010, 018 |
-| Impact | 0 | (향후: 랜섬웨어 대량 파일 변경, 백업 삭제 `vssadmin delete shadows` — 23장) |
+| Resource Development | 0 | (SIEM 로그로 관측 어려움 — 외부 위협정보 영역) |
+| Impact | 0 | (향후: T1486 랜섬웨어 대량 파일 변경, T1490 백업 삭제 `vssadmin delete shadows` — 23장) |
+
+> v20.1 Enterprise 매트릭스는 15개 전술이다 (Reconnaissance → Resource Development → Initial Access → Execution → Persistence → Privilege Escalation → Stealth → Defense Impairment → Credential Access → Discovery → Lateral Movement → Collection → Command and Control → Exfiltration → Impact).
 
 ```mermaid
 flowchart LR
@@ -776,8 +796,9 @@ flowchart LR
     IA --> EX["Execution<br/>012 019 022 023"]
     EX --> PE["Persistence<br/>004 016 021 022 024"]
     PE --> PR["Privilege Escalation<br/>004 016"]
-    PR --> DE["Defense Evasion<br/>014 020 023 025"]
-    DE --> CA["Credential Access<br/>001 002 003"]
+    PR --> ST["Stealth<br/>023"]
+    ST --> DI2["Defense Impairment<br/>014 020 025"]
+    DI2 --> CA["Credential Access<br/>001 002 003"]
     CA --> DI["Discovery<br/>006 013"]
     DI --> LM["Lateral Movement<br/>007 017"]
     LM --> CO["Collection<br/>017"]
