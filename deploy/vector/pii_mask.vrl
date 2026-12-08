@@ -1,0 +1,18 @@
+# 07 15.8 저장 전 민감정보 마스킹 — 원본은 /data/archive(rsyslog, 15.9 봉인)에 보존되므로 조사 시 원문 대조 가능
+paths = [["message"], ["event", "original"], ["url", "original"], ["url", "query"], ["url", "full"]]
+hits = []
+for_each(paths) -> |_i, p| {
+  v = get(., p) ?? null
+  if is_string(v) {
+    s = string!(v)
+    m = replace(s, r'\b\d{6}-?[1-4]\d{6}\b', "******-*******")
+    m = replace(m, r'\b(?:\d{4}[- ]?){3}\d{4}\b', "****-****-****-****")
+    m = replace(m, r'\b01[016789]-?\d{3,4}-?\d{4}\b', "010-****-****")
+    m = replace_with(m, r'(?i)\b(password|passwd|pwd|token|secret)=[^&\s"]+') -> |mt| { string!(mt.captures[0]) + "=***" }
+    if m != s {
+      . = set!(., p, m)
+      hits = push(hits, join(p, "."))
+    }
+  }
+}
+if length(hits) > 0 { .siem.pii_masked = hits }

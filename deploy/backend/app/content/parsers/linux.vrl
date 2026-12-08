@@ -1,0 +1,94 @@
+# Linux — syslog(rsyslog/journald 포워딩) 인증·계정·권한 로그 (설계서 8.5 linux-sshd / linux-auth)
+# sshd 로그인 성공/실패는 공통 단계(syslog_normalize)에서 이미 파싱 → 여기서는 분류 보강만 한다.
+# sudo / su / useradd·userdel·usermod·groupadd / passwd 메시지 형식은 배포판·버전별 차이 확인 필요.
+if pid == "linux" {
+  lib_ok = true
+  .siem.parser = "linux"
+  .observer.product = "Linux"
+  .event.dataset = "linux.syslog"
+  lp = downcase(string(.process.name) ?? "")
+  lm = string(.message) ?? ""
+  .log.parser = "linux:syslog"
+  if lp == "sshd" && .event.category == "authentication" {
+    .event.category = ["authentication"]
+    .log.parser = "linux:sshd"
+  } else if lp == "sudo" {
+    sm, se = parse_regex(lm, r'^\s*(?P<user>\S+) : (?:(?P<fails>\d+) incorrect password attempts? ; )?(?:TTY=(?P<tty>\S+) ; )?PWD=(?P<pwd>\S+) ; USER=(?P<target>\S+) ; (?:ENV=\S+ ; )?COMMAND=(?P<cmd>.+)$')
+    if se == null {
+      .user.name = sm.user
+      .user.effective.name = sm.target
+      .process.command_line = sm.cmd
+      .event.category = ["process"]
+      .event.type = ["start"]
+      if sm.fails != null {
+        .event.category = ["authentication"]
+        .event.action = "sudo-failed"
+        .event.outcome = "failure"
+      } else {
+        .event.action = "sudo"
+        .event.outcome = "success"
+      }
+    } else if contains(lm, "authentication failure") {
+      am, ae = parse_regex(lm, r'ruser=(?P<ruser>\S*).*?user=(?P<user>\S+)')
+      if ae == null { .user.name = am.user }
+      .event.category = ["authentication"]
+      .event.action = "sudo-auth-failure"
+      .event.outcome = "failure"
+    }
+    .log.parser = "linux:sudo"
+  } else if lp == "su" {
+    um, ue = parse_regex(lm, r'^(?P<fail>FAILED SU|FAILED su)?\s*\(to (?P<target>[^)]+)\) (?P<user>\S+) on (?P<tty>\S+)')
+    if ue == null {
+      .user.name = um.user
+      .user.effective.name = um.target
+      .event.category = ["authentication"]
+      .event.action = "su"
+      .event.outcome = if um.fail != null { "failure" } else { "success" }
+    } else if contains(lm, "authentication failure") {
+      am, ae = parse_regex(lm, r'ruser=(?P<ruser>\S*).*?user=(?P<user>\S+)')
+      if ae == null {
+        .user.name = am.ruser
+        .user.effective.name = am.user
+      }
+      .event.category = ["authentication"]
+      .event.action = "su"
+      .event.outcome = "failure"
+    }
+    .log.parser = "linux:su"
+  } else if includes(["useradd", "userdel", "usermod", "groupadd", "groupdel", "gpasswd", "passwd", "chpasswd", "chage"], lp) {
+    .event.category = ["iam"]
+    nm, ne = parse_regex(lm, r'new user: name=(?P<u>[^,]+)')
+    if ne == null {
+      .event.action = "user-created"
+      .event.type = ["user", "creation"]
+      .user.target.name = nm.u
+    }
+    dm, de = parse_regex(lm, r'delete user \'(?P<u>[^\']+)\'')
+    if de == null {
+      .event.action = "user-deleted"
+      .event.type = ["user", "deletion"]
+      .user.target.name = dm.u
+    }
+    gm, ge = parse_regex(lm, r'add \'(?P<u>[^\']+)\' to (?:shadow )?group \'(?P<g>[^\']+)\'')
+    if ge == null {
+      .event.action = "added-to-group"
+      .event.type = ["group", "change"]
+      .user.target.name = gm.u
+      .group.name = gm.g
+    }
+    ngm, nge = parse_regex(lm, r'new group: name=(?P<g>[^,]+)')
+    if nge == null {
+      .event.action = "group-created"
+      .event.type = ["group", "creation"]
+      .group.name = ngm.g
+    }
+    pm, pe = parse_regex(lm, r'password changed for (?P<u>\S+)')
+    if pe == null {
+      .event.action = "password-changed"
+      .event.type = ["user", "change"]
+      .user.target.name = pm.u
+    }
+    .event.outcome = "success"
+    .log.parser = "linux:account"
+  }
+}

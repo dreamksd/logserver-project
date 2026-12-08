@@ -1,0 +1,5 @@
+[Unit]
+Description=SIEM devices.csv -> rsyslog devgroup lookup sync
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/siem-devgroup-sync

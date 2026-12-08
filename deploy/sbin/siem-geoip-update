@@ -1,0 +1,16 @@
+#!/bin/bash
+# DB-IP IP to City Lite (CC BY 4.0, https://db-ip.com) 월간 갱신 — 이번 달 → 실패 시 지난달 파일
+set -euo pipefail
+D=/var/lib/siem-geoip; mkdir -p $D; cd $D
+for M in $(date +%Y-%m) $(date -d "-1 month" +%Y-%m); do
+  U="https://download.db-ip.com/free/dbip-city-lite-$M.mmdb.gz"
+  if curl -sfL -m 600 -o dbip.tmp.gz "$U"; then
+    gunzip -t dbip.tmp.gz && gunzip -c dbip.tmp.gz > dbip.tmp.mmdb && rm -f dbip.tmp.gz
+    [ $(stat -c %s dbip.tmp.mmdb) -gt 50000000 ] || { echo "too small"; exit 1; }
+    sha256sum dbip.tmp.mmdb | cut -d" " -f1 > dbip-city-lite.sha256
+    chmod 644 dbip.tmp.mmdb; mv -f dbip.tmp.mmdb dbip-city-lite.mmdb; echo "$M" > VERSION
+    systemctl is-active -q vector && systemctl restart vector
+    logger -t siem-geoip "updated dbip-city-lite $M"; echo "updated $M"; exit 0
+  fi
+done
+echo "download failed"; exit 1

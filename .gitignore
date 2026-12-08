@@ -1,0 +1,9 @@
+# 비밀정보 — 공개 저장소에 절대 커밋 금지
+*.key
+*-key.pem
+api.env
+**/secrets/
+siem-secrets/
+*.keystore
+__pycache__/
+*.pyc

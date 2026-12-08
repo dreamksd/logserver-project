@@ -1,0 +1,30 @@
+tests:
+  - name: geo_doc_range_not_enriched
+    inputs:
+      - insert_at: geo_enrich
+        type: log
+        log_fields:
+          source.ip: "203.0.113.5"
+          destination.ip: "10.1.1.1"
+    outputs:
+      - extract_from: geo_enrich
+        conditions:
+          - type: vrl
+            source: |
+              assert!(!exists(.source.geo))
+              assert!(!exists(.destination.geo))
+              assert!(!exists(.siem.geo))
+  - name: geo_public_ip_enriched
+    inputs:
+      - insert_at: geo_enrich
+        type: log
+        log_fields:
+          source.ip: "8.8.8.8"
+    outputs:
+      - extract_from: geo_enrich
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.source.geo.country_iso_code, "US")
+              assert!(exists(.source.geo.location.lat))
+              assert_eq!(.siem.geo.source, ["db-ip"])

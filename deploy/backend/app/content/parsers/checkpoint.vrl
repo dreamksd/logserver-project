@@ -1,0 +1,73 @@
+# Check Point — Log Exporter "Syslog" 형식
+# 본문 구조(공식, Log Exporter Admin Guide p.55-56 Format Configuration):
+#   시작 '[' · 끝 ']' · 필드 구분 '; ' · 키/값 구분 ':' · 값 감싸기 '"'
+#   https://sc1.checkpoint.com/documents/Log_Exporter/EN/CP_Log_Exporter_AdminGuide.pdf
+# 필드명 중 src, s_port, rule_name, rule_uid, layer_name 은 같은 가이드 예시에서 확인.
+# 그 외(action, dst, service, proto, product, origin, attack, severity ...)는 sk144192(필드 설명) 확인 필요.
+if pid == "checkpoint" {
+  cm, ce = parse_regex(raw0, r'\[(?P<body>[A-Za-z_][\w.:-]*:".*)\]\s*$')
+  cf = {}
+  cperr = "no [key:\"value\"; ...] body"
+  if ce == null {
+    cf, cperr = parse_key_value(string(cm.body) ?? "", key_value_delimiter: ":", field_delimiter: "; ")
+  }
+  if cperr != null || length(cf) < 2 {
+    .tags = push(array(.tags) ?? [], "device_parse_failure")
+  } else {
+    lib_ok = true
+    .checkpoint = cf
+    .siem.parser = "checkpoint"
+    cprod = string(cf.product) ?? ""
+    .observer.product = if cprod != "" { cprod } else { "Check Point" }
+    .event.dataset = "checkpoint." + replace(downcase(cprod), r'[^a-z0-9]+', "_")
+    if cf.origin != null { .observer.name = cf.origin }
+    csip = string(cf.src) ?? ""
+    if is_ipv4(csip) || is_ipv6(csip) { .source.ip = csip }
+    cdip = string(cf.dst) ?? ""
+    if is_ipv4(cdip) || is_ipv6(cdip) { .destination.ip = cdip }
+    if cf.s_port != null { .source.port = to_int(cf.s_port) ?? null }
+    if cf.service != null { .destination.port = to_int(cf.service) ?? null }
+    cxs = string(cf.xlatesrc) ?? ""
+    if is_ipv4(cxs) && cxs != "0.0.0.0" { .source.nat.ip = cxs }
+    .network.transport = cf.proto
+    .network.application = cf.appi_name || cf.service_id
+    .rule.name = cf.rule_name
+    .rule.uuid = cf.rule_uid
+    .rule.ruleset = cf.layer_name
+    .event.action = cf.action
+    .event.code = cf.loguid
+    cu = string(cf.src_user_name || cf.user || cf.src_user_dn || "") ?? ""
+    # "표시이름 (domain\user)" 형식이면 괄호 안 계정 사용
+    cum, cue = parse_regex(cu, r'\((?P<u>[^()]+)\)\s*$')
+    if cue == null { cu = string(cum.u) ?? cu }
+    if cu != "" { .user.name = cu }
+    if cf.ifdir != null { .network.direction = cf.ifdir }
+    if cf.sent_bytes != null { .source.bytes = to_int(cf.sent_bytes) ?? null }
+    if cf.received_bytes != null { .destination.bytes = to_int(cf.received_bytes) ?? null }
+    cpl = downcase(cprod)
+    cact = downcase(string(cf.action) ?? "")
+    if cf.attack != null || cf.protection_name != null || cf.malware_action != null ||
+       includes(["ips", "smartdefense", "anti bot", "anti-bot", "anti virus", "anti-virus", "threat emulation", "threat extraction"], cpl) {
+      .event.kind = "alert"
+      .threat.name = cf.protection_name || cf.attack || cf.malware_family
+      .threat.id = cf.protection_id
+      if cf.attack_info != null { .threat.description = cf.attack_info }
+      sev_txt = string(cf.severity) ?? ""
+      .event.category = if contains(cpl, "bot") || contains(cpl, "virus") || contains(cpl, "emulation") { ["malware"] } else { ["intrusion_detection"] }
+      .log.parser = "checkpoint:threat"
+    } else if contains(cpl, "url") || cf.resource != null {
+      .event.category = ["web"]
+      .url.original = cf.resource
+      .url.category = cf.categories || cf.app_category
+      .log.parser = "checkpoint:url"
+    } else if (contains(cpl, "vpn") && !contains(cpl, "firewall")) || contains(cpl, "identity") || contains(cact, "log in") || contains(cact, "login") || contains(cact, "failed log in") {
+      .event.category = ["authentication"]
+      if contains(cact, "fail") { .event.outcome = "failure" } else if contains(cact, "log in") || contains(cact, "login") { .event.outcome = "success" }
+      .log.parser = "checkpoint:auth"
+    } else {
+      .event.category = ["network"]
+      .event.type = if includes(["drop", "reject"], cact) { ["connection", "denied"] } else { ["connection"] }
+      .log.parser = "checkpoint:firewall"
+    }
+  }
+}

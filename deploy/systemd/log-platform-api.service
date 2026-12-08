@@ -1,0 +1,22 @@
+[Unit]
+Description=Log & Infra Analytics API (FastAPI)
+After=network-online.target opensearch.service
+Wants=network-online.target
+
+[Service]
+User=logplatform
+Group=logplatform
+WorkingDirectory=/opt/log-platform/backend
+EnvironmentFile=/etc/log-platform/api.env
+# 상관분석 엔진이 프로세스 내부에서 동작하므로 workers=1 유지
+ExecStart=/opt/log-platform/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers
+Restart=on-failure
+RestartSec=5
+# 하드닝 (sudo 로 collector reload 를 하므로 NoNewPrivileges 는 사용하지 않음)
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/log-platform
+
+[Install]
+WantedBy=multi-user.target

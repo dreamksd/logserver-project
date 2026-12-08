@@ -1,0 +1,82 @@
+# Juniper SRX — structured-data syslog (set security log format sd-syslog / structured-data brief)
+# 형식·RT_FLOW 필드: Junos "Interpreting Messages Generated in Structured-Data Format",
+#  "Security Flow Session and Error Handling — Information Provided in Session Log Entries"
+#  https://www.juniper.net/documentation/en_US/junos13.1/topics/reference/general/syslog-interpreting-msg-generated-structured-data-format.html
+#  https://www.juniper.net/documentation/us/en/software/junos/flow-packet-processing/topics/topic-map/security-flow-session-and-error-handling.html
+# RT_IDP_ATTACK_LOG_EVENT / RT_SCREEN_* 키 이름은 공식 문서 확인 필요(Syslog Explorer 로그인 필요)
+if pid == "juniper-srx" {
+  jm, je = parse_regex(raw0, r'(?P<tag>RT_[A-Z_]+|IDP_[A-Z_]+) \[junos@[0-9.]+ (?P<sd>[^\]]*)\]\s*(?P<msg>.*)$')
+  jf = {}
+  jperr = "no structured-data"
+  if je == null {
+    jf, jperr = parse_key_value(string(jm.sd) ?? "", key_value_delimiter: "=", field_delimiter: " ")
+  }
+  if jperr != null {
+    .tags = push(array(.tags) ?? [], "device_parse_failure")
+  } else {
+    lib_ok = true
+    jtag = string(jm.tag) ?? ""
+    .srx = merge(jf, {"tag": jtag})
+    .siem.parser = "juniper-srx"
+    .observer.product = "Junos (SRX)"
+    .event.code = jtag
+    .event.dataset = "juniper.srx"
+    if (string(jm.msg) ?? "") != "" { .message = jm.msg }
+    jsip = string(get(jf, ["source-address"]) ?? "") ?? ""
+    if is_ipv4(jsip) || is_ipv6(jsip) { .source.ip = jsip }
+    jdip = string(get(jf, ["destination-address"]) ?? "") ?? ""
+    if is_ipv4(jdip) || is_ipv6(jdip) { .destination.ip = jdip }
+    jsp = get(jf, ["source-port"]) ?? null
+    if jsp != null { .source.port = to_int(jsp) ?? null }
+    jdp = get(jf, ["destination-port"]) ?? null
+    if jdp != null { .destination.port = to_int(jdp) ?? null }
+    jns = string(get(jf, ["nat-source-address"]) ?? "") ?? ""
+    if is_ipv4(jns) && jns != jsip { .source.nat.ip = jns }
+    jnd = string(get(jf, ["nat-destination-address"]) ?? "") ?? ""
+    if is_ipv4(jnd) && jnd != jdip { .destination.nat.ip = jnd }
+    .rule.name = get(jf, ["policy-name"]) ?? null
+    .network.transport = get(jf, ["protocol-id"]) ?? null
+    japp = get(jf, ["application"]) ?? null
+    if japp == null || japp == "UNKNOWN" { japp = get(jf, ["service-name"]) ?? null }
+    .network.application = japp
+    .observer.ingress.zone = get(jf, ["source-zone-name"]) ?? null
+    .observer.egress.zone = get(jf, ["destination-zone-name"]) ?? null
+    .network.session_id = get(jf, ["session-id-32"]) ?? null
+    ju = string(get(jf, ["username"]) ?? "") ?? ""
+    if ju != "" && ju != "N/A" { .user.name = ju }
+    if starts_with(jtag, "RT_FLOW_SESSION") {
+      .event.category = ["network"]
+      if jtag == "RT_FLOW_SESSION_DENY" {
+        .event.action = "deny"
+        .event.type = ["connection", "denied"]
+      } else if jtag == "RT_FLOW_SESSION_CREATE" {
+        .event.action = "allow"
+        .event.type = ["connection", "start"]
+      } else {
+        .event.action = "allow"
+        .event.type = ["connection", "end"]
+        .event.reason = get(jf, ["reason"]) ?? null
+        bc = to_int(get(jf, ["bytes-from-client"]) ?? 0) ?? 0
+        bs = to_int(get(jf, ["bytes-from-server"]) ?? 0) ?? 0
+        .source.bytes = bc
+        .destination.bytes = bs
+        .network.bytes = bc + bs
+        .event.duration = (to_int(get(jf, ["elapsed-time"]) ?? 0) ?? 0) * 1000000000
+      }
+      .log.parser = "juniper-srx:flow"
+    } else if contains(jtag, "IDP") || starts_with(jtag, "RT_SCREEN") {
+      .event.kind = "alert"
+      .event.category = ["intrusion_detection"]
+      .threat.name = get(jf, ["attack-name"]) ?? null
+      .event.action = get(jf, ["action"]) ?? null
+      if .event.action == null && starts_with(jtag, "RT_SCREEN") { .event.action = "drop" }
+      jsev = get(jf, ["threat-severity"]) ?? null
+      if jsev == null { jsev = get(jf, ["severity"]) ?? null }
+      sev_txt = string(jsev) ?? ""
+      .log.parser = if starts_with(jtag, "RT_SCREEN") { "juniper-srx:screen" } else { "juniper-srx:idp" }
+    } else {
+      .event.category = ["host"]
+      .log.parser = "juniper-srx:other"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+# ── 내장 파서 공통 준비 ──
+# pid  : 장비에 지정된 내장 파서 ID (devices.csv parser_id → .device.parser_id)
+# raw0 : 원본 syslog 한 줄 (event.original)
+# ah   : 호스트명 뒤 전체 (RFC3164/5424 헤더 제거, 태그 포함) — 헤더가 없으면 syslog 본문
+# sev_txt : 파서가 넣는 원천 위험도 문자열 → 공통 후처리에서 siem.severity_id 로 변환
+pid = string(.device.parser_id) ?? ""
+raw0 = string(.event.original) ?? ""
+ah = string(.message) ?? ""
+mh, eh = parse_regex(raw0, r'^<\d{1,3}>(?:\d{1,2} )?(?:[A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\S+) \S+ (?P<rest>[^\r\n]*)')
+if eh == null { ah = string(mh.rest) ?? ah }
+sev_txt = ""
+lib_ok = false

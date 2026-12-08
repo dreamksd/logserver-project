@@ -1,0 +1,71 @@
+# 공통 key=value 별칭 파서 — 공식 로그 형식 문서를 확보하지 못한 벤더용
+#   ahnlab-trusguard : AhnLab TrusGuard (방화벽/IPS)   — 공식 문서상 확인 불가(확인 필요)
+#   piolink-webfront : PIOLINK WEBFRONT-K (웹방화벽)    — 공식 문서상 확인 불가(확인 필요)
+#   generic-kv       : 기타 key=value 장비
+# 실제 장비 샘플 로그(유형별 100건 이상, 설계서 7.2.3) 확보 후 벤더 전용 파서로 교체한다.
+if includes(["ahnlab-trusguard", "piolink-webfront", "generic-kv"], pid) {
+  km, ke = parse_regex(ah, r'(?P<kv>[A-Za-z_][A-Za-z0-9_.\-]*=.*)$')
+  kf = {}
+  kperr = "no key=value body"
+  if ke == null {
+    kbody = string(km.kv) ?? ""
+    kf, kperr = parse_key_value(kbody, key_value_delimiter: "=", field_delimiter: " ")
+    if kperr == null && length(kf) <= 2 && contains(kbody, ",") {
+      kf, kperr = parse_key_value(kbody, key_value_delimiter: "=", field_delimiter: ",")
+    }
+  }
+  if kperr != null || length(kf) < 2 {
+    .tags = push(array(.tags) ?? [], "device_parse_failure")
+  } else {
+    lib_ok = true
+    .kv = kf
+    .siem.parser = pid
+    .tags = push(array(.tags) ?? [], "parser_format_unverified")
+    ksip = string(kf.src || kf.src_ip || kf.srcip || kf.sip || kf.source_ip || kf.client_ip || kf.cip || kf.s_ip || "") ?? ""
+    if is_ipv4(ksip) || is_ipv6(ksip) { .source.ip = ksip }
+    kdip = string(kf.dst || kf.dst_ip || kf.dstip || kf.dip || kf.destination_ip || kf.server_ip || kf.d_ip || "") ?? ""
+    if is_ipv4(kdip) || is_ipv6(kdip) { .destination.ip = kdip }
+    ksp = kf.sport || kf.src_port || kf.srcport || kf.s_port || kf.spt || kf.client_port
+    if ksp != null { .source.port = to_int(ksp) ?? null }
+    kdp = kf.dport || kf.dst_port || kf.dstport || kf.d_port || kf.dpt || kf.server_port
+    if kdp != null { .destination.port = to_int(kdp) ?? null }
+    .network.transport = kf.proto || kf.protocol
+    .event.action = kf.action || kf.act || kf.result
+    .rule.name = kf.rule_name || kf.rule || kf.policy || kf.policy_name || kf.rule_id || kf.policy_id
+    ku = kf.user || kf.username || kf.user_name || kf.login
+    if ku != null { .user.name = ku }
+    kat = kf.attack_name || kf.attack || kf.sig_name || kf.signature || kf.threat || kf.event_name
+    sev_txt = string(kf.severity || kf.risk || kf.level || kf.priority || "") ?? ""
+    if kf.sent_bytes != null { .source.bytes = to_int(kf.sent_bytes) ?? null }
+    if kf.rcvd_bytes != null { .destination.bytes = to_int(kf.rcvd_bytes) ?? null }
+    if pid == "piolink-webfront" {
+      .observer.product = "WEBFRONT-K"
+      .event.dataset = "piolink.webfront"
+      .event.category = ["web"]
+      .url.original = kf.url || kf.uri || kf.request_uri
+      .url.domain = kf.host || kf.hostname || kf.domain
+      .http.request.method = kf.method
+      if kf.status != null { .http.response.status_code = to_int(kf.status) ?? null }
+      if kf.user_agent != null { .user_agent.original = kf.user_agent }
+      if kat != null {
+        .event.kind = "alert"
+        .event.category = ["web", "intrusion_detection"]
+        .threat.name = kat
+      }
+      .log.parser = "piolink-webfront:kv"
+    } else {
+      .observer.product = if pid == "ahnlab-trusguard" { "TrusGuard" } else { "generic" }
+      .event.dataset = if pid == "ahnlab-trusguard" { "ahnlab.trusguard" } else { "generic.kv" }
+      if kat != null {
+        .event.kind = "alert"
+        .event.category = ["intrusion_detection"]
+        .threat.name = kat
+      } else {
+        .event.category = ["network"]
+        ka = downcase(string(.event.action) ?? "")
+        .event.type = if includes(["deny", "drop", "block", "reject"], ka) { ["connection", "denied"] } else { ["connection"] }
+      }
+      .log.parser = pid + ":kv"
+    }
+  }
+}

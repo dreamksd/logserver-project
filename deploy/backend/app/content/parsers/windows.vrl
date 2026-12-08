@@ -1,0 +1,127 @@
+# Windows 이벤트 로그 — 에이전트가 JSON 으로 syslog 전달 (NXLog to_json / Fluent Bit winevtlog)
+# EventData 필드명: Microsoft "Audit ... Event 4624/4625/4688/4720/1102" 문서의 XML Data Name
+#  https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4625
+# NXLog im_msvistalog: EventData 필드를 접두어 없이 최상위에 추가(AddPrefix 기본 FALSE)
+#  https://docs.nxlog.com/refman/current/im/msvistalog.html
+# Fluent Bit winevtlog 출력 키 이름은 공식 문서에 없음 → Computer/ProviderName/EventData(map) 은 확인 필요
+if pid == "windows" {
+  wi = int(find(raw0, "{")) ?? -1
+  wj = null
+  wperr = "no JSON body"
+  if wi >= 0 {
+    wj, wperr = parse_json(slice!(raw0, wi))
+  }
+  if wperr != null || !is_object(wj) {
+    .tags = push(array(.tags) ?? [], "device_parse_failure")
+  } else {
+    lib_ok = true
+    wo = object!(wj)
+    wd = object(wo.EventData) ?? wo           # Fluent Bit event_data_as_map / NXLog(최상위) 모두 지원
+    wmsg = string(wo.Message) ?? ""
+    .win = remove(wo, ["Message"]) ?? wo        # 긴 Message 는 message(text) 로만 저장
+    .siem.parser = "windows"
+    .siem.log_type = "system-windows"
+    .observer.product = "Windows"
+    weid = to_int(wo.EventID) ?? 0
+    .event.code = to_string(weid)
+    wch = string(wo.Channel) ?? ""
+    .event.dataset = "windows." + downcase(replace(wch, r'[^A-Za-z0-9]+', "_"))
+    .event.provider = wo.SourceName || wo.ProviderName
+    whost = string(wo.Hostname || wo.Computer || "") ?? ""
+    if whost != "" { .host.hostname = downcase(whost); .host.name = downcase(whost) }
+    if wmsg != "" { .message = wmsg }
+    # 위험도: NXLog Severity(문자) / Windows Level(숫자 1~4) (설계서 8.3)
+    wsev = downcase(string(wo.Severity) ?? "")
+    if wsev == "" {
+      wlv = to_int(wo.Level) ?? -1
+      wsev = if wlv == 1 { "critical" } else if wlv == 2 { "error" } else if wlv == 3 { "warning" } else { "info" }
+    }
+    sev_txt = wsev
+    wtu = string(wd.TargetUserName || "") ?? ""
+    wsu = string(wd.SubjectUserName || "") ?? ""
+    wip = string(wd.IpAddress || "") ?? ""
+    wip = replace(wip, r'^::ffff:', "")
+    if is_ipv4(wip) || is_ipv6(wip) {
+      if wip != "127.0.0.1" && wip != "::1" { .source.ip = wip }
+    }
+    if wd.IpPort != null && wd.IpPort != "-" && wd.IpPort != "0" { .source.port = to_int(wd.IpPort) ?? null }
+    if wd.WorkstationName != null && wd.WorkstationName != "-" { .source.domain = wd.WorkstationName }
+    if wd.LogonType != null { .winlog.logon.type = to_string(wd.LogonType) ?? null }
+    if includes([4624, 4625, 4634, 4647, 4648, 4740, 4767, 4771, 4776], weid) {
+      .event.category = ["authentication"]
+      if wtu != "" { .user.name = wtu }
+      if wd.TargetDomainName != null { .user.domain = wd.TargetDomainName }
+      if weid == 4624 { .event.action = "logged-in"; .event.outcome = "success"; .event.type = ["start"] }
+      if weid == 4625 { .event.action = "logon-failed"; .event.outcome = "failure"; .event.type = ["start"]; .event.reason = wd.FailureReason || wd.Status }
+      if weid == 4634 || weid == 4647 { .event.action = "logged-out"; .event.type = ["end"] }
+      if weid == 4648 { .event.action = "logged-in-explicit"; .event.outcome = "success" }
+      if weid == 4740 { .event.action = "user-locked-out"; .event.category = ["iam"]; .user.target.name = wtu }
+      if weid == 4767 { .event.action = "user-unlocked"; .event.category = ["iam"]; .user.target.name = wtu }
+      if weid == 4771 { .event.action = "kerberos-preauth-failed"; .event.outcome = "failure" }
+      if weid == 4776 {
+        .event.action = "credential-validated"
+        .event.outcome = if (string(wd.Status) ?? "") == "0x0" { "success" } else { "failure" }
+        if wd.TargetUserName == null && wd.Workstation != null { .source.domain = wd.Workstation }
+      }
+    } else if weid == 4672 {
+      .event.category = ["iam"]
+      .event.action = "special-privileges-assigned"
+      if wsu != "" { .user.name = wsu }
+    } else if weid == 4688 || weid == 4689 {
+      .event.category = ["process"]
+      .event.type = if weid == 4688 { ["start"] } else { ["end"] }
+      .event.action = if weid == 4688 { "process-created" } else { "process-terminated" }
+      if wsu != "" { .user.name = wsu }
+      wexe = string(wd.NewProcessName || wd.ProcessName || "") ?? ""
+      if wexe != "" {
+        .process.executable = wexe
+        .process.name = replace(wexe, r'^.*\\', "")
+      }
+      if wd.CommandLine != null && wd.CommandLine != "" { .process.command_line = wd.CommandLine }
+      if wd.ParentProcessName != null { .process.parent.executable = wd.ParentProcessName }
+    } else if includes([4720, 4722, 4723, 4724, 4725, 4726, 4738, 4728, 4732, 4756, 4729, 4733, 4757], weid) {
+      .event.category = ["iam"]
+      if wsu != "" { .user.name = wsu }
+      if wtu != "" { .user.target.name = wtu }
+      wmn = string(wd.MemberName || "") ?? ""
+      if includes([4728, 4732, 4756, 4729, 4733, 4757], weid) {
+        .group.name = wtu
+        del(.user.target.name)
+        wmm, wme = parse_regex(wmn, r'(?i)^CN=(?P<u>[^,]+)')
+        if wme == null { .user.target.name = wmm.u }
+      }
+      .event.action = get({"4720": "user-created", "4722": "user-enabled", "4723": "password-change-attempt",
+                           "4724": "password-reset", "4725": "user-disabled", "4726": "user-deleted", "4738": "user-changed",
+                           "4728": "added-member-to-group", "4732": "added-member-to-group", "4756": "added-member-to-group",
+                           "4729": "removed-member-from-group", "4733": "removed-member-from-group",
+                           "4757": "removed-member-from-group"}, [to_string(weid)]) ?? null
+      .event.outcome = "success"
+    } else if weid == 1102 || weid == 104 {
+      .event.category = ["host"]
+      .event.action = "audit-log-cleared"
+      .event.type = ["deletion"]
+      if wsu != "" { .user.name = wsu }
+      if wd.UserData != null { .user.name = get(wd, ["UserData", "SubjectUserName"]) ?? .user.name }
+      sev_txt = "high"
+    } else if weid == 4698 || weid == 4702 {
+      .event.category = ["configuration"]
+      .event.action = if weid == 4698 { "scheduled-task-created" } else { "scheduled-task-updated" }
+      if wsu != "" { .user.name = wsu }
+      .winlog.task_name = wd.TaskName
+    } else if weid == 7045 {
+      .event.category = ["configuration"]
+      .event.action = "service-installed"
+      .service.name = wd.ServiceName
+      .process.executable = wd.ImagePath
+    } else if weid == 4104 {
+      .event.category = ["process"]
+      .event.action = "powershell-script-block"
+      wsb = string(wd.ScriptBlockText || "") ?? ""
+      if length(wsb) > 8000 { wsb = slice!(wsb, 0, 8000) }
+      if wsb != "" { .powershell.file.script_block_text = wsb }
+    } else {
+      .event.category = ["host"]
+    }
+    .log.parser = "windows:" + to_string(weid)
+  }
+}
