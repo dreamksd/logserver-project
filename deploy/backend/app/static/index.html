@@ -165,6 +165,7 @@
         <tr><td class="mono">필드=값</td><td>필드 값 일치 (keyword 는 대소문자 무시) · <span class="mono">필드!=값</span> 제외 · <span class="mono">&gt; &gt;= &lt; &lt;=</span> 범위</td></tr>
         <tr><td class="mono">필드=*</td><td>필드가 있는 로그 (<span class="mono">필드!=*</span> 필드가 없는 로그) · <span class="mono">user=adm*</span> 와일드카드 · IP 대역은 <span class="mono">source.ip=10.0.0.0/8</span></td></tr>
         <tr><td class="mono">값</td><td>필드 지정 없이 모든 필드에서 검색 · 공백·특수문자가 있으면 <span class="mono">"따옴표"</span></td></tr>
+        <tr><td class="mono">인덱스</td><td><span class="mono">index=fw-ahnlab-2026.12.09</span> · <span class="mono">index=fw-*</span> — 실제 인덱스 이름은 <span class="mono">index=</span> 없이 써도 인덱스 조건으로 해석 (문서 내용으로 찾으려면 "따옴표")</td></tr>
         <tr><td class="mono">A AND B</td><td>A 와 B 모두 만족 (연산자를 생략해도 AND)</td></tr>
         <tr><td class="mono">A OR B</td><td>A 또는 B 중 하나 이상</td></tr>
         <tr><td class="mono">A NOTAND B</td><td>A 만족하면서 B 는 제외 (= A AND NOT B)</td></tr>

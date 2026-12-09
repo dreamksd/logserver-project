@@ -7,6 +7,7 @@
 판정: 제외(NOT) 쿼리 → 모드(all/any/sequence) → 시간창(window)
 """
 import ipaddress
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -333,6 +334,28 @@ def _field_caps(index: str, names: list[str]) -> dict:
             for f, types in (r.get("fields") or {}).items()}
 
 
+_INDEX_WORD = re.compile(r"[a-z0-9][a-z0-9._-]*-[a-z0-9._*-]*")
+
+
+def _bare_index_names(leaves: list) -> list[str]:
+    """따옴표 없이 쓴 단어가 실제 인덱스 이름(또는 인덱스와 일치하는 와일드카드)이면 index=단어 조건으로 바꾼다.
+    인덱스 이름은 문서 내용에 없으므로 전체 필드 문구 검색으로 두면 항상 0건이 된다."""
+    out = []
+    for lf in leaves:
+        v = lf.value
+        if lf.field is not None or lf.label.startswith('"') or not _INDEX_WORD.fullmatch(v):
+            continue
+        try:
+            rows = get_client().cat.indices(index=v, format="json", h="index", expand_wildcards="open")
+        except Exception:      # 없는 인덱스 → 404
+            continue
+        names = {r.get("index") for r in rows or []}
+        if ("*" in v and names) or v in names:
+            lf.field, lf.label = "_index", f"index={v}"
+            out.append(f"{v} → 인덱스 이름(index={v})으로 해석")
+    return out
+
+
 def pivot(req: PivotRequest) -> dict:
     """검색식(필드=값, AND/OR/NOTAND/NOTOR, 괄호) 피벗 — services/pivot_query.py 문법."""
     t0 = time.monotonic()
@@ -341,8 +364,9 @@ def pivot(req: PivotRequest) -> dict:
         node, leaves = pq.parse(text)
     except pq.PivotSyntaxError as e:
         raise HTTPException(400, f"검색식 오류: {e}")
+    idx_warn = _bare_index_names(leaves)
     caps = _field_caps(req.index, pq.fields(leaves))
-    warnings = [f"{lf.alias_from} → {lf.field} 로 해석" for lf in leaves if lf.alias_from]
+    warnings = idx_warn + [f"{lf.alias_from} → {lf.field} 로 해석" for lf in leaves if lf.alias_from]
     warnings += [f"필드 없음: {f} (대상 인덱스에 없는 필드 — 결과 0건 가능)" for f in pq.fields(leaves) if not caps.get(f)]
     body = {
         "size": req.size, "track_total_hits": True, "sort": [{"@timestamp": {"order": "desc", "unmapped_type": "date"}}],
