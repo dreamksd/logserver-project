@@ -642,12 +642,35 @@ const OSD_SCREENS = [['siem-d01-main', '01 통합 보안관제 메인'], ['siem-
   ['siem-d07-fw', '07 방화벽 및 IPS 이벤트 분석'], ['siem-d08-server', '08 서버 보안 이벤트 분석'],
   ['siem-d09-login', '09 사용자 로그인 분석'], ['siem-d10-mitre', '10 MITRE ATT&CK 기반 공격 현황'],
   ['siem-d11-detail', '11 탐지 이벤트 상세 분석'], ['siem-d12-health', '12 장애 및 로그 수집 상태']];
+// OSD 워크스페이스 모드(workspace.enabled) — 대시보드는 '보안관제' 워크스페이스 경로로 열어야 함 (밖에서는 Application Not Found)
+// 같은 출처(Nginx 443)라 iframe 으로 SOC 안에 표시 (Nginx X-Frame-Options SAMEORIGIN 허용)
+function osdUrl(id, embed) {
+  const t = timeRange();
+  const g = `_g=(refreshInterval:(pause:!f,value:60000),time:(from:'${t.time_from}',to:'${t.time_to}'))`;
+  return `${location.origin}${OSD_WS}/app/dashboards#/view/${id}?${embed ? 'embed=true&' : ''}${g}`;
+}
 function renderOsdLinks() {
-  // OSD 워크스페이스 모드(workspace.enabled) — 대시보드는 '보안관제' 워크스페이스(__OSD_WS__) 경로로 열어야 함 (밖에서는 Application Not Found)
-  const base = `https://${location.hostname}${OSD_WS}/app/dashboards#/view/`;
   $('#osdLinks').replaceChildren(h('b', {}, '관제 화면 (OpenSearch Dashboards) '),
-    h('span', { class: 'hint' }, '설계서 13장 12종 · 새 창'), h('div', { class: 'osd-grid' },
-      OSD_SCREENS.map(([id, t]) => h('a', { class: 'btn small ghost', href: base + id, target: '_blank', rel: 'noopener' }, t))));
+    h('span', { class: 'hint' }, '설계서 13장 12종 · 클릭하면 이 화면 안에 표시'), h('div', { class: 'osd-grid' },
+      OSD_SCREENS.map(([id, t]) => h('a', { class: 'btn small ghost', href: osdUrl(id, false), 'data-osd': id,
+        onclick: e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); openOsd(id); } }, t))));
+}
+function openOsd(id) {
+  const scr = OSD_SCREENS.find(s => s[0] === id);
+  if (!scr) return;
+  state.osdId = id;
+  $('#osdTitle').textContent = scr[1];
+  $('#osdNewWin').href = osdUrl(id, false);
+  $('#osdFrame').src = osdUrl(id, true);
+  $('#osdView').hidden = false; $('#dashGrid').hidden = true;
+  document.querySelectorAll('#osdLinks [data-osd]').forEach(a => a.classList.toggle('active', a.dataset.osd === id));
+  history.replaceState(null, '', `#tab=dash&osd=${id}`);
+}
+function closeOsd() {
+  state.osdId = null; $('#osdFrame').src = 'about:blank';
+  $('#osdView').hidden = true; $('#dashGrid').hidden = false;
+  document.querySelectorAll('#osdLinks [data-osd]').forEach(a => a.classList.remove('active'));
+  history.replaceState(null, '', '#tab=dash');
 }
 
 async function loadDashList() {
@@ -777,6 +800,7 @@ function applyHash(tabOnly = false) {
   const tab = p.get('tab') || (p.get('pivot') ? 'pivot' : (p.get('template') !== null ? 'corr' : null));
   if (['corr', 'pivot', 'dash', 'dev', 'det', 'inc', 'adm'].includes(tab)) switchTab(tab);
   if (tab === 'inc' && p.get('inc') && !tabOnly && typeof openIncident === 'function') openIncident(p.get('inc'));
+  if (tab === 'dash' && p.get('osd') && p.get('osd') !== state.osdId) openOsd(p.get('osd'));
   if (tab === 'pivot') { if (p.get('pivot')) $('#pivotValue').value = p.get('pivot'); $('#pivotValue').focus(); }
   if (tabOnly) return;                     // API 키 입력 전: 탭만 맞춰 두고, 키 저장 후 다시 호출
   const t = p.get('time');
@@ -793,6 +817,9 @@ function applyHash(tabOnly = false) {
 /* ---------- 초기화 ---------- */
 function init() {
   document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  $('#osdClose').addEventListener('click', closeOsd);
+  $('#osdReload').addEventListener('click', () => state.osdId && openOsd(state.osdId));
+  $('#timePreset').addEventListener('change', () => { if (state.osdId && $('#timePreset').value !== 'custom') openOsd(state.osdId); });
   $('#timePreset').addEventListener('change', e => { $('#customTime').hidden = e.target.value !== 'custom'; });
   $('#keyBtn').addEventListener('click', openKeyDialog);
   $('#keySave').addEventListener('click', () => {

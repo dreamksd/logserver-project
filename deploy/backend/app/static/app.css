@@ -279,6 +279,11 @@ pre.daily { white-space: pre-wrap; font-size: 13px; }
 
 .osd-links { margin: 8px 0; }
 .osd-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.osd-grid a.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.osd-view { margin: 8px 0; padding: 8px; }
+.osd-view-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 4px 8px; }
+.osd-view iframe { display: block; width: 100%; height: calc(100vh - 250px); min-height: 560px; border: 1px solid var(--line);
+  border-radius: 6px; background: #fff; }
 
 /* 로그인 · 관리 */
 .login-form { min-width: 380px; }

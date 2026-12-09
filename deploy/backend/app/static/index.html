@@ -10,9 +10,9 @@
 <header class="topbar">
   <div class="brand">상관 검색 <span class="sub">OpenSearch Log Correlation</span></div>
   <nav class="tabs" role="tablist">
+    <button class="tab" data-tab="dash">대시보드</button>
     <button class="tab active" data-tab="corr">상관검색</button>
     <button class="tab" data-tab="pivot">피벗 검색</button>
-    <button class="tab" data-tab="dash">대시보드</button>
     <button class="tab" data-tab="dev">수집 장비</button>
     <button class="tab" data-tab="det">탐지 · MITRE</button>
     <button class="tab" data-tab="inc">사고 대응</button>
@@ -88,6 +88,17 @@
       <a class="btn ghost" href="/soc-docs#/dashboards" target="_blank" rel="noopener">위젯 정의 API</a>
     </div>
     <div id="osdLinks" class="card osd-links"></div>
+    <div id="osdView" class="card osd-view" hidden>
+      <div class="osd-view-bar">
+        <b id="osdTitle"></b>
+        <span class="hint">OpenSearch Dashboards 화면을 SOC 안에서 표시 · 기간은 상단 '기간' 값 적용 · OSD 로그인 세션 필요</span>
+        <span class="spacer"></span>
+        <button id="osdReload" class="btn small">새로고침</button>
+        <a id="osdNewWin" class="btn small ghost" target="_blank" rel="noopener">새 창으로 열기</a>
+        <button id="osdClose" class="btn small">닫기 (SOC 위젯)</button>
+      </div>
+      <iframe id="osdFrame" title="OpenSearch Dashboards" referrerpolicy="same-origin"></iframe>
+    </div>
     <div id="dashGrid" class="dgrid"></div>
   </section>
 
