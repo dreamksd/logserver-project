@@ -222,7 +222,7 @@ flowchart TB
 | 7 | siem-os01 (DP) | siem-os01 (OS) | 9200/TCP (HTTPS) | Bulk 적재 | 필수 |
 | 8 | siem-mgt01 | siem-os01 | 9200/TCP (HTTPS) | Dashboards/API/상관엔진 쿼리 | 필수 |
 | 9 | OpenSearch 노드 간 | OpenSearch | 9300/TCP (TLS) | Transport (클러스터 시) | 클러스터 시 |
-| 10 | 관제요원 | siem-mgt01 | 443/TCP | Nginx → Dashboards(5601), API(8000) | 필수 |
+| 10 | 관제요원 | siem-mgt01 | 443/TCP | Nginx → Dashboards(5601, `/`), SOC API(8000, `/soc-api/`) | 필수 |
 | 11 | siem-os01 (OpenSearch) | siem-mgt01 | 443/TCP | Alerting Webhook → SOC API | 필수 |
 | 12 | siem-mgt01 | 메일 서버 | 25/587/TCP | 이메일 알림 | 필수 |
 | 13 | siem-mgt01 | Slack/Teams (Proxy 경유) | 443/TCP | 메신저 알림 | 선택 |

@@ -46,8 +46,24 @@ echo "== Parse fail rate";  curl "${AUTH[@]}" -H 'Content-Type: application/json
 | DET-OPS-08 | 인증서 만료 30일 이내 | Medium | 재발급 |
 | DET-OPS-09 | 파싱 실패율 ≥ 1% (장비별, 1시간) | Medium | 파서 개선 |
 | DET-OPS-10 | 인덱스·보안 설정 삭제/변경 API 호출(감사 로그) | High | 변경 승인 대조 |
+| DET-OPS-11 | 원본 아카이브 무결성 검증 실패(15.9) | Critical | 변조 범위 확인·침해 대응 |
 
 Alerting의 Cluster Metrics Monitor(클러스터 API 응답 기반 모니터)로 DET-OPS-02~05를 구현할 수 있으며, 나머지는 health 수집기 결과(`siem-health-*`)에 대한 Query monitor로 구현한다.
+
+> **테스트 서버 구현(대안):** 헬스 수집기(SOC API, 60초)가 이미 같은 지표를 수집하므로 그 결과를 SOC API 안에서 바로 평가해 보안 경보와 같은 처리 흐름(억제·중복·우선순위·사고·알림)에 넣는다 (`services/ops_monitor.py`, 같은 대상 재경보 30분 간격).
+>
+> | 항목 | 구현 기준 |
+> |---|---|
+> | DET-OPS-02 / 04 / 06 | 상태 지속 시간: red·yellow 10분, Heap 5분, 서비스 비활성 3분 |
+> | DET-OPS-06 | Kafka·Fluent Bit 미사용 구성 → Vector API `/health` 실패 또는 수집·저장 서비스(systemd) 비활성 |
+> | DET-OPS-07 | SM 정책 `_explain`의 최근 실행 `FAILED`/`TIME_LIMIT_EXCEEDED`, 또는 26시간 이상 미실행 |
+> | DET-OPS-08 | TLS 엔드포인트(9200, 443) 서버 인증서와 CA 파일의 만료일, 1시간 주기 |
+> | DET-OPS-09 | 장비별 최근 1시간 이벤트 20건 이상일 때 파싱 실패율 ≥ 1% |
+> | DET-OPS-10 | Security 감사 `COMPLIANCE_INTERNAL_CONFIG_WRITE`, `INDEX_EVENT` 중 삭제·닫기·템플릿/정책/스냅샷 삭제 권한 (`plugin` 사용자 제외) |
+> | DET-OPS-01 | `AUTHENTICATED` REST 감사는 서비스 계정 대량 기록 때문에 비활성 → 감사 로그에 남는 break-glass 계정의 모든 이벤트 + SOC Portal `login_history` 성공 기록 |
+> | 일일 09:00 | 클러스터·디스크·Heap·서비스, 스냅샷, ISM 실패 인덱스, 파싱 실패율 TOP 5, 미식별 출처·미수신 장비, 인증서 최단 만료, P1/P2 미처리, 무결성 최근 검증, 24시간 운영 경보 → 알림 채널(Slack) |
+>
+> 수집기 API 계정(`siem_platform_api`)에는 `siem-audit-security-*` 읽기, SM 정책 get/explain, ISM explain 권한을 추가해야 한다.
 
 ### 20.4 로그 수집 상태 점검
 

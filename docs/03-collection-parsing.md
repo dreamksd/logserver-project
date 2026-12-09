@@ -121,11 +121,12 @@ ruleset(name="siem_in") {
 
 input(type="imudp" port="514" ruleset="siem_in")
 input(type="imtcp" port="514" ruleset="siem_in")
-input(type="imtcp" port="6514" ruleset="siem_in" streamDriver.mode="1")
+input(type="imtcp" port="6514" ruleset="siem_in" streamDriver.mode="1" streamDriver.authMode="anon")
 ```
 
 > - `$!devgroup` 판정은 운영 단계에서 `lookup_table`(JSON 파일) 기반으로 바꾸어 장비 추가 시 rsyslog 설정 변경 없이 갱신한다.
-> - TLS 리스너의 모듈/입력 단위 `streamDriver` 파라미터 조합은 rsyslog 버전별로 차이가 있으므로 Rocky 10 기본 rsyslog 버전에서 검증한다. [확인 필요]
+> - TLS 리스너: 모듈 단위 `StreamDriver.Mode="0"`(평문 514) + 입력 단위 `streamDriver.mode="1"`/`authMode="anon"`(6514) 조합을 Rocky 10.2, rsyslog 8.2604(`rsyslog-gnutls` 설치 시 의존성으로 함께 업그레이드됨)에서 `rsyslogd -N1`과 `openssl s_client` 전송으로 검증함.
+> - systemd `rsyslog.service`는 `ProtectHome=read-only`이므로 아카이브·스풀 경로가 `/home` 아래이면 drop-in `ReadWritePaths=`로 해당 경로를 허용한다. (`/data`가 별도 파티션이면 해당 없음)
 
 커널 수신 버퍼 (`/etc/sysctl.d/90-siem-syslog.conf`):
 
@@ -869,7 +870,7 @@ PUT _ingest/pipeline/siem-common
     { "fingerprint": {
         "fields": ["host.hostname", "log.file.path", "log.offset", "event.original"],
         "target_field": "event.id",
-        "hash_method": "SHA-256",
+        "hash_method": "SHA-256@2.16.0",
         "ignore_missing": true } },
     { "set": { "field": "_id", "value": "{{{event.id}}}" } },
     { "set": { "field": "event.ingested", "value": "{{{_ingest.timestamp}}}" } }
@@ -877,7 +878,7 @@ PUT _ingest/pipeline/siem-common
 }
 ```
 
-> `fingerprint` 프로세서의 파라미터명과 출력 형식(해시 접두 문자열 포함 여부), Ingest pipeline에서 `_id` 메타필드 설정 동작은 OpenSearch 3.6 문서로 확인한다. [확인 필요]
+> `fingerprint` 프로세서의 `hash_method`는 `MD5@2.16.0`, `SHA-1@2.16.0`(기본), `SHA-256@2.16.0`, `SHA3-256@2.16.0`만 허용한다(`SHA-256`은 거부됨, 3.9.0 실측). 출력은 `SHA-256@2.16.0:<Base64>` 형식으로 접두 문자열이 붙는다. `set`으로 `_id`를 지정하면 문서 ID로 사용되어 중복이 하나로 합쳐짐을 확인함.
 
 ### 8.8 시간 동기화 (Time Synchronization)
 

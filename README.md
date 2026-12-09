@@ -52,7 +52,7 @@
 | Rocky Linux | 10.x (x86_64-v3 CPU 필요) | RHEL 10 호환. 구형 CPU(x86-64-v2 이하)는 설치 불가 — [확인 필요] 하드웨어 사전 점검 |
 | OpenSearch / Dashboards | **3.6.x (LTS)** | OpenSearch 최초 LTS 릴리스(최소 18개월 지원). 신규 기능이 필요하면 3.7+ 검토 |
 | Data Prepper | 2.16.x (2.x 최신) | 2.13부터 OpenSearch Data Stream 네이티브 지원 |
-| Fluent Bit | 4.2.x | 공식 repo의 el10 경로 제공 여부 [확인 필요]. 대안: EPEL 10 패키지 |
+| Fluent Bit | 4.2.x (설치 시점 최신 안정판 재확인) | 공식 설치 문서에는 Rocky/Alma 10이 명시되지 않음. 단 `packages.fluentbit.io/rockylinux/10/` 저장소 메타데이터는 존재(2026-12-07 확인) → 공식 저장소(방법 A) 사용, PoC 설치 검증 [확인 필요]. 예비: EPEL 10 |
 | Apache Kafka [선택] | 4.3.x (4.x, KRaft 전용) | 4.0부터 ZooKeeper 제거 |
 | Logstash [선택] | OSS 8.x + `logstash-output-opensearch` | Data Prepper로 불가능한 파싱에 한해 사용 |
 | Redis/Valkey [선택] | Valkey 8.x 또는 Redis 7.2.x | 라이선스 정책 검토 후 선택 |

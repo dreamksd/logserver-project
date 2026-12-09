@@ -20,11 +20,11 @@
 
 | # | 항목 | 확인 방법 | 관련 절 |
 |---|---|---|---|
-| V-01 | Rocky Linux 10에서 OpenSearch 3.6 공식 지원/호환 OS 여부 | OpenSearch 호환 OS 문서, 설치 테스트 | 16.1 |
+| V-01 | **공식 미검증 OS**: OpenSearch 호환 OS 문서(3.10 기준)의 테스트 목록은 Rocky Linux 8, Alma Linux 8, Amazon Linux 2023, Ubuntu 24.04, Windows Server 2019이며 Rocky 10은 없음 → PoC 설치 검증 필수, 실패 시 tarball 설치 대안. (참고: 테스트 서버 Rocky 10.2 + OpenSearch 3.9.0 RPM 설치·운영 확인) | OpenSearch 호환 OS 문서, 설치 테스트 | 16.1 |
 | V-02 | OpenSearch 3.x RPM 설치 시 초기 admin 비밀번호·데모 설정 비활성화 환경변수 동작 | RPM 설치 문서 | 16.5 |
-| V-03 | Fluent Bit 공식 저장소의 Rocky/RHEL 10 경로 제공 여부(미제공 시 EPEL 10 버전 확인) | packages.fluentbit.io, `dnf info fluent-bit` | 16.8 |
+| V-03 | Fluent Bit 공식 저장소 Rocky 10 패키지 설치 검증 — 설치 문서 미기재, `packages.fluentbit.io/rockylinux/10/repodata` 존재 확인(2026-12-07) | packages.fluentbit.io, `dnf info fluent-bit` | 16.8 |
 | V-04 | Data Prepper 배포 파일명·URL, Kafka source 인증 옵션명, `dlq_file` 지원, 동적 인덱스명+날짜 패턴 조합, `translate` 파일 맵·`geoip` 확장 설정 | Data Prepper 버전별 문서, PoC | 7.6, 16.7 |
-| V-05 | Ingest `fingerprint` 프로세서 파라미터·출력 형식, ingest pipeline에서 `_id` 설정 동작 | OpenSearch ingest processor 문서 | 8.7 |
+| V-05 | ~~Ingest `fingerprint` 파라미터·출력 형식, `_id` 설정 동작~~ → 확인 완료(8.7절: `SHA-256@2.16.0`, 출력 접두 포함) | OpenSearch ingest processor 문서 | 8.7 |
 | V-06 | PPL 함수(`cidrmatch`, `like`, `dc`, `stddev_pop`, `DATE_SUB` 등) 지원 범위 | PPL 레퍼런스 | 11.5 |
 | V-07 | Alerting bucket-level 트리거 Mustache 변수, 액션 실행 정책 필드 | Alerting 문서 | 11.4 |
 | V-08 | Security Analytics 지원 로그 타입, 필드 매핑, Correlation 동작·제약, Threat Intelligence 기능 | Security Analytics 문서 | 11.7, 23 |

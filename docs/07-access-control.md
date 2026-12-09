@@ -6,13 +6,13 @@
 flowchart LR
     U["사용자 브라우저"] -- "HTTPS 443" --> NG["Nginx<br/>TLS 종료, 접근 IP 제한"]
     NG -- "/ → 5601" --> OSD["OpenSearch Dashboards"]
-    NG -- "/api → 8000" --> API["SOC API (FastAPI)"]
+    NG -- "/soc-api → 8000 (/api/v1)" --> API["SOC API (FastAPI)"]
     OSD -- "사용자 자격 위임" --> SEC["OpenSearch Security Plugin<br/>authc: internal + LDAP<br/>authz: LDAP 그룹 → 역할"]
     API -- "LDAP bind 인증 → JWT 발급" --> AD[("Active Directory / LDAP<br/>LDAPS 636")]
     SEC -- "LDAPS 636" --> AD
     API -- "서비스 계정(최소 권한)" --> SEC
     API --> PG[("PostgreSQL<br/>users, roles, audit")]
-    SEC --> AUD[("security-auditlog-*")]
+    SEC --> AUD[("siem-audit-security-*")]
     API --> AUD2[("siem-audit-*")]
 ```
 
@@ -35,7 +35,7 @@ flowchart LR
 | `siem_analyst` (관제 담당자) | 관제요원 | 로그 인덱스 읽기, 경보 확인(Ack), Findings 조회, 대시보드 저장(Private 테넌트) | 티켓 처리·할당·메모, 억제 규칙 요청, 룰 draft 작성 |
 | `siem_operator` (시스템/네트워크 운영자) | 서버·네트워크 담당 | 담당 범주 인덱스만 읽기(예: `network-*`, `fw-*` 또는 `system-*`) + DLS로 담당 자산만 | 담당 자산 관련 티켓 조회·의견 |
 | `siem_viewer` (조회 사용자) | 경영진, 감사 | 대시보드 읽기 전용, `event.original` 필드 비노출(FLS), `user.name` 마스킹 | 보고서 조회 |
-| `siem_auditor` (감사자) | 내부 감사 | `security-auditlog-*`, `siem-audit-*` 읽기 | 감사 로그 조회 |
+| `siem_auditor` (감사자) | 내부 감사 | `siem-audit-*` 읽기 (Security 감사 `siem-audit-security-*` 포함) | 감사 로그 조회 |
 
 ### 15.2.1 Security 플러그인 역할 정의 (`/etc/opensearch/opensearch-security/roles.yml`)
 
@@ -91,7 +91,7 @@ siem_auditor:
   reserved: false
   cluster_permissions: ["cluster_composite_ops_ro"]
   index_permissions:
-    - index_patterns: ["security-auditlog-*", "siem-audit-*"]
+    - index_patterns: ["siem-audit-*"]   # siem-audit-security-*(Security 감사) + siem-audit-YYYY.MM(SOC API 감사)
       allowed_actions: ["read"]
 
 dataprepper_writer_role:
@@ -102,7 +102,11 @@ dataprepper_writer_role:
       allowed_actions: ["crud", "create_index", "indices:admin/mapping/put"]
 ```
 
-> - `masked_fields`의 정규식 치환 표기(`field::/regex/::replacement`)와 DLS의 사용자 속성 치환(`${attr.ldap.*}`)은 Security 플러그인 문서의 문법을 따른다. 정확한 동작은 PoC에서 검증한다. [확인 필요]
+> - `masked_fields`의 정규식 치환 표기(`field::/regex/::replacement`)와 DLS의 사용자 속성 치환은 Security 플러그인 문서의 문법을 따른다.
+>   **테스트 서버(OpenSearch 3.9.0) 검증 결과:** 내부 사용자 속성 `${attr.internal.department}` DLS, FLS `~event.original`, `user.name` 해시 마스킹, `source.ip` 정규식 마스킹(`10.10.10.***`)이 모두 동작함.
+>   단, 마스킹된 `ip` 타입 필드에 대한 집계(terms)는 400 오류, 원값 term 검색은 0건 — 원값은 노출되지 않으나 `siem_viewer` 대시보드의 IP 집계 패널은 실패하므로 조회 사용자용 대시보드에서는 IP 집계를 빼거나 마스킹 대상에서 제외한다.
+> - LDAP을 쓰지 않는 경우(15.3.1) DLS는 `${attr.internal.department}`, LDAP 연동 시 `${attr.ldap.department}` 로 바꾼다.
+> - 15.2 표의 `siem_admin`(클러스터·전 인덱스 관리, Security 설정 제외)과 `siem_secmgr`(전 로그 읽기 + 경보 조회) 역할도 같은 방식으로 정의한다. Security REST API는 `plugins.security.restapi.roles_enabled`(기본 `all_access`, `security_rest_api_access`) 역할만 호출할 수 있으므로 `siem_admin`에 `cluster_all`/`indices_all`을 줘도 Security 설정은 변경할 수 없다.
 > - 경보 확인·Detector 관리 권한은 Security 플러그인에 포함된 사전 정의 역할(`alerting_ack_alerts`, `alerting_full_access`, `security_analytics_read_access`, `security_analytics_full_access`, `notifications_read_access` 등)을 함께 매핑하는 방식을 우선 사용한다.
 
 ### 15.2.2 역할 매핑 (`roles_mapping.yml`)
@@ -141,6 +145,7 @@ kibana_user:
 ```
 
 > 운영 환경에서는 `all_access`를 일상 계정에 매핑하지 않는다. 관리자도 평소에는 `siem_admin`(Security 설정 제외)으로 작업하고, `all_access`는 break-glass 계정에 한정한다.
+> 테스트 서버 구현: `SG-SIEM-Admin` → `siem_admin`(+ `alerting_full_access`, `security_analytics_full_access`, `kibana_user`). 위 예시처럼 `SG-SIEM-Admin`을 `all_access`에 매핑하지 않는다. Security 설정은 내장 `admin` 계정·관리자 인증서로만 변경한다.
 
 ## 15.3 LDAP / Active Directory 연동
 
@@ -217,6 +222,18 @@ sudo /usr/share/opensearch/plugins/opensearch-security/tools/securityadmin.sh \
 - 그룹 명명: `SG-SIEM-<Role>` 으로 AD에서 관리 → 인사 이동 시 그룹 변경만으로 권한 반영.
 - LDAP 장애 대비: 내부 DB의 break-glass 계정 1개(봉인 보관, 사용 시 즉시 경보 — 감사 로그 기반 탐지 룰 `DET-OPS-01`).
 
+### 15.3.1 LDAP을 사용하지 않는 경우 (내부 계정 운영)
+
+AD가 없거나 연동하지 않기로 한 환경(테스트 서버 결정: 2026-12-08)은 다음과 같이 운영한다.
+
+| 구분 | 방식 |
+|---|---|
+| SOC Portal | 로컬 계정(PostgreSQL `users`, scrypt 해시). 초기·재설정 비밀번호는 `must_change_pw` — 변경 전에는 본인 계정 API(`/auth/me`, `/auth/password`, `/auth/logout`)만 허용 |
+| OpenSearch / Dashboards | Security 플러그인 내부 사용자(`internal_users`)에 `backend_roles: ["SG-SIEM-<Role>"]`과 `attributes: {"department": "<부서>"}`를 직접 지정 → 15.2.2 역할 매핑·DLS를 그대로 사용 |
+| 계정 생애주기 | 두 곳의 계정을 함께 생성·변경·삭제해야 함. 포털 '권한 재검토'(미사용 90일·잠김) 월 1회 점검 |
+| 보완 통제 | 내부 계정은 MFA가 없으므로 Nginx 접근 IP 제한(15.4)을 함께 적용. OpenSearch 내부 사용자 비밀번호 정책은 운영 규정으로 관리 |
+| break-glass | 사용하지 않는 경우에도 `DET-OPS-01`은 지정 계정명(`breakglass_admin`)의 사용을 감시하는 tripwire로 유지 |
+
 ## 15.4 TLS 통신 암호화
 
 | 구간 | 프로토콜 | 인증서 |
@@ -257,10 +274,28 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
     }
-    location /api/ {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    # SOC API는 별도 접두어 /soc-api/ 로 노출한다. Dashboards는 /api/* (saved_objects, status 등)와
+    # /api/v1/{auth,alerts,rules,configuration,...}(Security·Alerting 플러그인)를 사용하므로, 17.2절 SOC API
+    # (Base /api/v1: /auth, /alerts, /rules ...)를 같은 호스트의 /api/ 아래에 두면 경로가 충돌한다.
+    # 외부 /soc-api/<path> → FastAPI /api/v1/<path> (OpenAPI 문서: /soc-api/docs → 앱에서 docs_url 조정)
+    # SOC API: X-Forwarded-For 는 클라이언트 값을 이어 붙이지 않고 실제 접속 IP 로 덮어쓴다
+    # (API Key 허용 IP·감사 로그 출발지 위조 방지). FastAPI(uvicorn)는 127.0.0.1:8000 에만 바인딩
+    location = /soc-api/auth/login {
+        limit_req zone=soc_login burst=5 nodelay;      # limit_req_zone ... zone=soc_login:10m rate=5r/m;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8000/api/v1/auth/login;
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+    location /soc-api/ {
+        limit_req zone=soc_api burst=100 nodelay;      # rate=50r/s
+        proxy_pass http://127.0.0.1:8000/api/v1/;
+        proxy_set_header X-Forwarded-For $remote_addr;
         client_max_body_size 20m;
+    }
+    # SOC Portal UI(정적 파일) — UI 는 /soc/ 로 열렸을 때 API 를 /soc-api 로 호출
+    location /soc/ {
+        proxy_pass http://127.0.0.1:8000/ui/;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 }
 ```
@@ -269,8 +304,9 @@ server {
 
 | 항목 | 설계 |
 |---|---|
-| 사용자 토큰 | `POST /api/v1/auth/login`(LDAP bind) → JWT(HS256 대신 **RS256**, 키 로테이션), `sub`, `roles`, `exp`, `jti` |
-| 토큰 폐기 | 로그아웃 시 `jti`를 Redis/PostgreSQL 차단 목록에 등록 |
+| 사용자 토큰 | `POST /api/v1/auth/login`(로컬 scrypt 또는 LDAP bind) → JWT(HS256 대신 **RS256**, 키 로테이션), `sub`, `roles`, `exp`, `jti`. Access 30분 / Refresh 8시간(1회용, 사용 시 재발급). 서명키 `/etc/log-platform/jwt/*.key`(서비스 계정만 읽기, 최신 키 서명·전체 공개키 검증, `kid`=파일명) |
+| 토큰 폐기 | 로그아웃 시 `jti`를 Redis/PostgreSQL 차단 목록에 등록 (구현: PostgreSQL `revoked_tokens`) |
+| 데이터 범위 | `siem_operator`는 `incident:scoped` — 사고 엔터티(`ip:`/`host:`)가 담당 부서 자산(`assets.owner_dept`)과 일치하는 사고만 조회. 범위 밖은 존재 노출 없이 404 |
 | 시스템 API Key | `X-API-Key` 헤더, DB에는 `sha256(key)`만 저장, scope(`alerts:ingest`, `incidents:read` 등), 만료일, 허용 IP |
 | 인가 | FastAPI Dependency로 엔드포인트별 권한 검사(`require_perm("incident:update")`) |
 | 입력 검증 | Pydantic 모델, 크기 제한, OpenSearch 쿼리 직접 전달 금지(서버 측 템플릿만 허용) |
@@ -299,7 +335,7 @@ def require_perm(perm: str):
 
 | 대상 | 수집 방법 | 저장 |
 |---|---|---|
-| OpenSearch 접근·설정 변경 | Security 플러그인 Audit logging(`plugins.security.audit.type: internal_opensearch`), REST/Transport 카테고리: `FAILED_LOGIN`, `AUTHENTICATED`(선택), `MISSING_PRIVILEGES`, `GRANTED_PRIVILEGES`(관리 API 한정), `SSL_EXCEPTION`, `INDEX_EVENT`(삭제·설정 변경), Compliance: 설정 변경 기록 | `security-auditlog-YYYY.MM.dd` (ISM 365일[가정]) |
+| OpenSearch 접근·설정 변경 | Security 플러그인 Audit logging(`plugins.security.audit.type: internal_opensearch`), REST/Transport 카테고리: `FAILED_LOGIN`, `AUTHENTICATED`(선택), `MISSING_PRIVILEGES`, `GRANTED_PRIVILEGES`(관리 API 한정), `SSL_EXCEPTION`, `INDEX_EVENT`(삭제·설정 변경), Compliance: 설정 변경 기록 | `siem-audit-security-YYYY.MM.dd` (`plugins.security.audit.config.index`로 변경, ISM `siem-meta-365d`) |
 | SOC API 사용자 행위 | 미들웨어: 사용자, 역할, 원격 IP, 메서드, 경로, 대상 ID, 변경 전/후(diff), 결과 | PostgreSQL `audit_logs` + `siem-audit-*` |
 | OS 관리자 작업 | auditd(sudo, 설정 파일 watch), 점프서버 세션 기록 | `system-linux-audit-*` |
 | 룰·파서 변경 | Git 커밋 이력 + 배포 이력 테이블 | Git, PostgreSQL `deployments` |
@@ -353,9 +389,15 @@ config:
 | 휴대폰번호 | `\b01[016789]-?\d{3,4}-?\d{4}\b` | `010-****-****` |
 | URL 비밀값 | `(?i)(password|passwd|pwd|token|secret)=([^&\s]+)` | `$1=***` |
 
+> 테스트 서버 구현(Vector 구성): 위 정규식을 `remap` 변환(`/etc/vector/pii_mask.vrl`, 위치: GeoIP 보강 다음·인덱스 라우팅 전)으로 `message`, `event.original`, `url.*`에 적용하고, 치환된 필드 목록을 `siem.pii_masked`에 기록한다. 원문은 rsyslog 원본 아카이브(15.9 봉인)에 남으므로 조사 시 대조할 수 있다. 19자리 일련번호처럼 경계가 맞지 않는 숫자열은 카드번호로 치환되지 않음을 단위 테스트로 확인함.
+
 > 저장 전 마스킹은 원문 복원이 불가능하므로 침해조사 시 필요한 정보(예: 공격 페이로드의 숫자열)가 손실될 수 있다. 개인정보 보호 요구와 조사 필요성을 비교해 대상 필드를 확정한다.
 
 ## 15.9 로그 위변조 방지 및 무결성 검증
+
+> 테스트 서버 구현(2026-12-08): `/usr/local/sbin/siem-archive-seal`(매일 00:10) · `siem-integrity-verify`(매주 월 03:30, `/etc/cron.d/siem-integrity`).
+> 검증 결과는 `siem-integrity` 인덱스(`integrity.type: seal|verify`)에 기록하고, `status: fail`이면 SOC API 운영 감시가 `DET-OPS-11`(Critical)로 사고를 생성한다.
+> 파일 변조·체인 변조 탐지를 시험으로 확인함. WORM 전송과 HSM 서명키는 미구성(서버 파일 키, root 600).
 
 ```mermaid
 flowchart LR
