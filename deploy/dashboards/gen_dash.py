@@ -275,24 +275,44 @@ def search(sid, title, ip, columns, query=""):
     return sid
 
 
-SCREENS = [("siem-d01-main", "01 통합 보안관제 메인"), ("siem-d02-live", "02 실시간 로그 모니터링"),
-           ("siem-d03-events", "03 보안 이벤트 현황"), ("siem-d04-devices", "04 장비별 로그 수집 현황"),
-           ("siem-d05-severity", "05 위험도별 이벤트 현황"), ("siem-d06-geo", "06 공격 IP 및 국가별 현황"),
-           ("siem-d07-fw", "07 방화벽 및 IPS 이벤트 분석"), ("siem-d08-server", "08 서버 보안 이벤트 분석"),
-           ("siem-d09-login", "09 사용자 로그인 분석"), ("siem-d10-mitre", "10 MITRE ATT&CK 기반 공격 현황"),
-           ("siem-d11-detail", "11 탐지 이벤트 상세 분석"), ("siem-d12-health", "12 장애 및 로그 수집 상태")]
-NAV = md("siem-v-nav", "관제 화면 이동",
-         " · ".join(f"[{t.split(' ', 1)[0]} {t.split(' ', 1)[1]}]({OSD_WS}/app/dashboards#/view/{i})" for i, t in SCREENS)
-         + f"  \n**SOC 포털**: [사고 대응]({PORTAL}#tab=inc) · [탐지·MITRE]({PORTAL}#tab=det)"
-         + " · GeoIP: [IP Geolocation by DB-IP](https://db-ip.com) (CC BY 4.0)", 11)
+# 관제 화면 이동 — 분류별 표 + 현재 화면 강조 (OSD 마크다운은 html:false → 표·굵게·이모지만 사용)
+NAV_GROUPS = [("📊 관제 현황", [("siem-d01-main", "01 통합 보안관제 메인"), ("siem-d02-live", "02 실시간 로그 모니터링"),
+                                ("siem-d03-events", "03 보안 이벤트 현황"), ("siem-d05-severity", "05 위험도별 이벤트")]),
+              ("🎯 위협 분석", [("siem-d06-geo", "06 공격 IP·국가별 현황"), ("siem-d07-fw", "07 방화벽·IPS 분석"),
+                                ("siem-d10-mitre", "10 MITRE ATT&CK 현황"), ("siem-d11-detail", "11 탐지 이벤트 상세")]),
+              ("🖥️ 서버·계정", [("siem-d08-server", "08 서버 보안 이벤트"), ("siem-d09-login", "09 사용자 로그인 분석")]),
+              ("⚙️ 수집·운영", [("siem-d04-devices", "04 장비별 로그 수집"), ("siem-d12-health", "12 장애·수집 상태")]),
+              ("🚨 SOC 포털", [(PORTAL + "#tab=inc", "사고 대응"), (PORTAL + "#tab=det", "탐지 룰·MITRE")])]
+NAV = "siem-v-nav"
+NAV_H = 6
+
+
+def nav(did):
+    """대시보드별 이동 표 — 현재 화면은 링크 없이 ▶ 굵게."""
+    def cell(i, t):
+        if i == did:
+            return f"**▶ {t}**"
+        return f"[{t}]({i if i.startswith('http') else f'{OSD_WS}/app/dashboards#/view/{i}'})"
+    rows = max(len(g[1]) for g in NAV_GROUPS)
+    lines = ["| " + " | ".join(f"**{h}**" for h, _ in NAV_GROUPS) + " |",
+             "|" + ":---|" * len(NAV_GROUPS)]
+    for r in range(rows):
+        lines.append("| " + " | ".join(cell(*g[1][r]) if r < len(g[1]) else " " for g in NAV_GROUPS) + " |")
+    text = "\n".join(lines) + "\n\nGeoIP: [IP Geolocation by DB-IP](https://db-ip.com) (CC BY 4.0)"
+    return md(f"siem-v-nav-{did.split('-')[1]}", "관제 화면 이동", text, 12)
 
 
 def dashboard(did, title, desc, panels, time_from="now-24h", refresh=60000):
     """panels: [(obj_id, type, x, y, w, h)] (그리드 48열)."""
     pj, refs = [], []
     for n, (oid, typ, x, y, w, h) in enumerate(panels):
+        ec = {}
+        if oid == NAV:                      # 이동 표: 화면별 객체, 높이 4→6, 패널 제목 숨김(표 머리글로 대체)
+            oid, h, ec = nav(did), NAV_H, {"hidePanelTitles": True}
+        else:
+            y += NAV_H - 4
         pj.append({"version": "3.9.0", "gridData": {"x": x, "y": y, "w": w, "h": h, "i": str(n + 1)},
-                   "panelIndex": str(n + 1), "embeddableConfig": {}, "panelRefName": f"panel_{n}"})
+                   "panelIndex": str(n + 1), "embeddableConfig": ec, "panelRefName": f"panel_{n}"})
         refs.append({"name": f"panel_{n}", "type": typ, "id": oid})
     objs.append({"type": "dashboard", "id": did, "references": refs, "attributes": {
         "title": "[SIEM] " + title, "description": desc, "version": 1, "hits": 0,
