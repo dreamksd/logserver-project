@@ -26,7 +26,7 @@ deploy/
 ├── backend/            # /opt/log-platform/backend (app/, requirements*, api.env.example)
 ├── db/                 # schema-001~004.sql(순서대로 적용), schema-full.sql(236 pg_dump -s, 참고용)
 ├── opensearch/         # opensearch.yml, systemd override, api/*.json(템플릿·파이프라인·ISM·SM·역할 export)
-├── dashboards/         # opensearch_dashboards.yml, siem-dashboards.ndjson(113 객체), gen_dash.py, check_dash.py
+├── dashboards/         # opensearch_dashboards.yml, siem-dashboards.ndjson(125 객체: 대시보드 12 + SOC 내장용 12), gen_dash.py, check_dash.py
 ├── vector/             # vector.yaml, geo_enrich.vrl, pii_mask.vrl, tests/
 ├── rsyslog/            # 10-siem-receiver.conf(수집 서버), 90-forward-to-platform.conf(클라이언트 예시)
 ├── nginx/              # siem.conf

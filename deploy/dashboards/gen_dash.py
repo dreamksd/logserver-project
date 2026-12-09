@@ -303,24 +303,31 @@ def nav(did):
 
 
 def dashboard(did, title, desc, panels, time_from="now-24h", refresh=60000):
-    """panels: [(obj_id, type, x, y, w, h)] (그리드 48열)."""
-    pj, refs = [], []
-    for n, (oid, typ, x, y, w, h) in enumerate(panels):
-        ec = {}
-        if oid == NAV:                      # 이동 표: 화면별 객체, 높이 4→6, 패널 제목 숨김(표 머리글로 대체)
-            oid, h, ec = nav(did), NAV_H, {"hidePanelTitles": True}
-        else:
-            y += NAV_H - 4
-        pj.append({"version": "3.9.0", "gridData": {"x": x, "y": y, "w": w, "h": h, "i": str(n + 1)},
-                   "panelIndex": str(n + 1), "embeddableConfig": ec, "panelRefName": f"panel_{n}"})
-        refs.append({"name": f"panel_{n}", "type": typ, "id": oid})
-    objs.append({"type": "dashboard", "id": did, "references": refs, "attributes": {
-        "title": "[SIEM] " + title, "description": desc, "version": 1, "hits": 0,
-        "panelsJSON": json.dumps(pj), "optionsJSON": json.dumps({"useMargins": True, "hidePanelTitles": False}),
-        "timeRestore": True, "timeFrom": time_from, "timeTo": "now",
-        "refreshInterval": {"pause": refresh is None, "value": refresh or 0},
-        "kibanaSavedObjectMeta": {"searchSourceJSON": json.dumps({"query": {"query": "", "language": "kuery"},
-                                                                  "filter": []})}}})
+    """panels: [(obj_id, type, x, y, w, h)] (그리드 48열).
+    같은 구성으로 SOC 내장용(<did>-soc, 관제 화면 이동 표 제외)도 만든다 — SOC 화면이 자체 이동 버튼을 가지므로 중복 방지."""
+    for oid_, title_, with_nav in ((did, "[SIEM] " + title, True),
+                                   (did + "-soc", "[SIEM-SOC 내장] " + title, False)):
+        pj, refs = [], []
+        for oid, typ, x, y, w, h in panels:
+            ec = {}
+            if oid == NAV:                      # 이동 표: 화면별 객체, 높이 4→6, 패널 제목 숨김(표 머리글로 대체)
+                if not with_nav:
+                    continue
+                oid, h, ec = nav(did), NAV_H, {"hidePanelTitles": True}
+            else:
+                y += (NAV_H - 4) if with_nav else -4
+            n = len(pj)
+            pj.append({"version": "3.9.0", "gridData": {"x": x, "y": y, "w": w, "h": h, "i": str(n + 1)},
+                       "panelIndex": str(n + 1), "embeddableConfig": ec, "panelRefName": f"panel_{n}"})
+            refs.append({"name": f"panel_{n}", "type": typ, "id": oid})
+        objs.append({"type": "dashboard", "id": oid_, "references": refs, "attributes": {
+            "title": title_, "description": desc if with_nav else "SOC 포털 대시보드 탭 내장용 (관제 화면 이동 표 제외) — " + desc,
+            "version": 1, "hits": 0,
+            "panelsJSON": json.dumps(pj), "optionsJSON": json.dumps({"useMargins": True, "hidePanelTitles": False}),
+            "timeRestore": True, "timeFrom": time_from, "timeTo": "now",
+            "refreshInterval": {"pause": refresh is None, "value": refresh or 0},
+            "kibanaSavedObjectMeta": {"searchSourceJSON": json.dumps({"query": {"query": "", "language": "kuery"},
+                                                                      "filter": []})}}})
 
 
 V, S = "visualization", "search"

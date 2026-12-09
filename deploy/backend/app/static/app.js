@@ -647,7 +647,8 @@ const OSD_SCREENS = [['siem-d01-main', '01 통합 보안관제 메인'], ['siem-
 function osdUrl(id, embed) {
   const t = timeRange();
   const g = `_g=(refreshInterval:(pause:!f,value:60000),time:(from:'${t.time_from}',to:'${t.time_to}'))`;
-  return `${location.origin}${OSD_WS}/app/dashboards#/view/${id}?${embed ? 'embed=true&' : ''}${g}`;
+  // 내장(embed)은 관제 화면 이동 표를 뺀 '<id>-soc' 대시보드 (gen_dash.py 가 함께 생성) — SOC 이동 버튼과 중복 방지
+  return `${location.origin}${OSD_WS}/app/dashboards#/view/${id}${embed ? '-soc?embed=true&' : '?'}${g}`;
 }
 function renderOsdLinks() {
   $('#osdLinks').replaceChildren(h('b', {}, '관제 화면 (OpenSearch Dashboards) '),
