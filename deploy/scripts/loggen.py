@@ -4,6 +4,7 @@
   python3 siem-loggen.py --count 200                 # 8개 장비 각 200건 (정상 + 위협 혼합)
   python3 siem-loggen.py --vendors pan,fgt --count 50
   python3 siem-loggen.py --scenarios                 # 탐지 검증용 공격 시나리오만 (스캔·무차별 대입·계정 생성 등)
+  python3 siem-loggen.py --pivot                     # 피벗 검색식 검증용 고정 데이터 60건 (192.0.2.x)
 
 장비(수집 장비 화면에 site=sim 으로 등록):
   pan 127.0.10.11 PAN-OS CSV        fgt 127.0.10.12 FortiGate kv      cp  127.0.10.13 Check Point Log Exporter
@@ -351,12 +352,31 @@ def scenarios():
     return s
 
 
+def pivot_set():
+    """피벗 검색식(AND/OR/NOTAND/NOTOR) 검증용 고정 데이터 — 건수가 정해져 있어 결과를 기대값과 비교할 수 있다.
+    192.0.2.0/24(RFC 5737 TEST-NET-1)는 다른 생성 로그에서 쓰지 않는 대역이다.
+      A 192.0.2.10  PAN  443/deny 13 · 443/allow 7 · 22/deny 5 · 80/allow 4,  Linux Failed password root 6 · admin 3  (38)
+      B 192.0.2.20  FGT  443/deny 8 · 3389/deny 4                                                                    (12)
+      C 192.0.2.30  TrusGuard 443/allow 10                                                                          (10)
+    """
+    a, b, c, dst = "192.0.2.10", "192.0.2.20", "192.0.2.30", "10.10.100.20"
+    s = []
+    for n, port, act in ((13, 443, "deny"), (7, 443, "allow"), (5, 22, "deny"), (4, 80, "allow")):
+        s += [("pan", lambda d, p=port, x=act: pan_traffic(d, src=a, dst=dst, dport=p, action=x))] * n
+    s += [("lnx", lambda d: lnx_ssh_fail(d, a, "root"))] * 6 + [("lnx", lambda d: lnx_ssh_fail(d, a, "admin"))] * 3
+    for n, port in ((8, 443), (4, 3389)):
+        s += [("fgt", lambda d, p=port: fgt_traffic(d, src=b, dst=dst, dport=p, action="deny"))] * n
+    s += [("tg", lambda d: tg_fw(d, src=c, dst=dst, dport=443, action="allow"))] * 10
+    return s
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--count", type=int, default=100, help="장비별 정상/일반 로그 건수")
     ap.add_argument("--vendors", default=",".join(DEV), help="pan,fgt,cp,srx,tg,wf,lnx,win")
     ap.add_argument("--scenarios", action="store_true", help="공격 시나리오만 전송")
     ap.add_argument("--with-scenarios", action="store_true", help="정상 로그 + 공격 시나리오")
+    ap.add_argument("--pivot", action="store_true", help="피벗 검색식 검증용 고정 데이터만 전송 (192.0.2.x, 60건)")
     ap.add_argument("--rate", type=float, default=200, help="초당 전송 건수(전체)")
     ap.add_argument("--target", default="127.0.0.1:514")
     a = ap.parse_args()
@@ -368,7 +388,9 @@ def main():
         socks[v] = s
     vendors = [v.strip() for v in a.vendors.split(",") if v.strip()]
     jobs = []
-    if not a.scenarios:
+    if a.pivot:
+        jobs = [j for j in pivot_set() if j[0] in vendors]
+    elif not a.scenarios:
         jobs += [(v, NORMAL[v]) for v in vendors for _ in range(a.count)]
         random.shuffle(jobs)
     if a.scenarios or a.with_scenarios:
