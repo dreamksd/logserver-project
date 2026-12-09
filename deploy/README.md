@@ -216,6 +216,12 @@ cp nginx/siem.conf /etc/nginx/conf.d/ && nginx -t && systemctl enable --now ngin
    python3 dashboards/check_dash.py dashboards/siem-dashboards.ndjson   # 집계 필드·참조 무결성·데이터 유무 점검
    ```
 4. 6단계 API 파일 중 `backend/app/static/app.js`, `config.py`에도 같은 워크스페이스 id가 들어갔는지 확인하고 API를 재시작합니다.
+5. 로그인 후 첫 화면을 "01 통합 보안관제 메인"으로 지정합니다. 전체 사용자에게 적용되는 Advanced settings `defaultRoute`입니다.
+   ```bash
+   curl -s -u admin -H 'osd-xsrf: true' -H 'content-type: application/json' \
+     -d '{"changes":{"defaultRoute":"/w/<워크스페이스id>/app/dashboards#/view/siem-d01-main"}}' \
+     http://127.0.0.1:5601/api/opensearch-dashboards/settings
+   ```
 
 ### 9) 무결성 · 운영 작업
 
