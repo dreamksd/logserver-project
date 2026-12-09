@@ -114,7 +114,11 @@ svg.chart .grid { stroke: var(--line); }
 
 .pivot-bar { display: flex; gap: 10px; flex-wrap: wrap; }
 .pivot-bar #pivotValue { flex: 1; min-width: 260px; font-size: 15px; padding: 8px 10px; }
-.pivot-bar #pivotOp { font-size: 13px; padding: 6px 8px; }
+.pivot-help { margin: 6px 0 10px; }
+.pivot-help summary { cursor: pointer; }
+.pivot-help table.mini { border-collapse: collapse; margin: 6px 0; }
+.pivot-help table.mini td { padding: 2px 10px 2px 0; vertical-align: top; }
+.pv-warn { color: var(--warn, #b35c00); font-size: 13px; margin: 4px 0; }
 .pivot-bar #pivotIndex { width: 240px; font-family: var(--mono); font-size: 12px; }
 .pv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 @media (max-width: 860px) { .pv-grid { grid-template-columns: 1fr; } .ev-head { grid-template-columns: 1fr; } }

@@ -156,15 +156,24 @@
   <!-- ───────────── 피벗 ───────────── -->
   <section id="tab-pivot" class="tabpanel" hidden>
     <div class="card pivot-bar">
-      <input id="pivotValue" type="search" placeholder="IP, 계정, 호스트명, 해시 등 입력 (여러 값은 쉼표로 구분, 최대 10개) → 모든 로그·메트릭·알림에서 검색">
-      <select id="pivotOp" title="여러 값일 때 검색 조건">
-        <option value="or">OR · 하나라도 포함</option>
-        <option value="and">AND · 모두 포함</option>
-      </select>
+      <input id="pivotValue" type="search" placeholder="예) source.ip=198.51.100.90 AND dest.port=443 AND action=deny   ·   값만 입력하면 모든 필드 검색">
       <input id="pivotIndex" type="text" value="logs-*,metrics-*,alerts-*" title="대상 인덱스">
       <button id="pivotBtn" class="btn primary">피벗</button>
     </div>
-    <p class="hint">여러 값은 쉼표(,)로 구분합니다. 예: <span class="mono">203.0.113.80, admin</span> — AND 는 모든 값이 함께 나온 로그, OR 는 하나라도 나온 로그. 결과의 JSON 값을 클릭하면 그 값 하나로 다시 피벗합니다.</p>
+    <details class="hint pivot-help"><summary>검색식 문법 — <span class="mono">AND</span> · <span class="mono">OR</span> · <span class="mono">NOTAND</span> · <span class="mono">NOTOR</span> (결과의 JSON 값을 클릭하면 그 값으로 다시 피벗)</summary>
+      <table class="mini">
+        <tr><td class="mono">필드=값</td><td>필드 값 일치 (keyword 는 대소문자 무시) · <span class="mono">필드!=값</span> 제외 · <span class="mono">&gt; &gt;= &lt; &lt;=</span> 범위</td></tr>
+        <tr><td class="mono">필드=*</td><td>필드가 있는 로그 (<span class="mono">필드!=*</span> 필드가 없는 로그) · <span class="mono">user=adm*</span> 와일드카드 · IP 대역은 <span class="mono">source.ip=10.0.0.0/8</span></td></tr>
+        <tr><td class="mono">값</td><td>필드 지정 없이 모든 필드에서 검색 · 공백·특수문자가 있으면 <span class="mono">"따옴표"</span></td></tr>
+        <tr><td class="mono">A AND B</td><td>A 와 B 모두 만족 (연산자를 생략해도 AND)</td></tr>
+        <tr><td class="mono">A OR B</td><td>A 또는 B 중 하나 이상</td></tr>
+        <tr><td class="mono">A NOTAND B</td><td>A 만족하면서 B 는 제외 (= A AND NOT B)</td></tr>
+        <tr><td class="mono">A NOTOR B</td><td>A 만족 또는 B 아님 (= A OR NOT B)</td></tr>
+        <tr><td class="mono">( )</td><td>AND·NOTAND 가 OR·NOTOR 보다 먼저 계산 — 순서를 바꾸려면 괄호</td></tr>
+        <tr><td>별칭</td><td class="mono">src.*→source.* · dst.*, dest.*→destination.* · action→siem.action · user→user.name · host→host.name · index→_index</td></tr>
+      </table>
+      예) <span class="mono">source.ip=* AND index=siem-alerts-2026.12</span> · <span class="mono">action=deny NOTAND dest.port=443</span> · <span class="mono">(user=root OR user=admin) AND "Failed password"</span>
+    </details>
     <div id="pivotResult"></div>
   </section>
   <!-- ───────────── 관리 (⑤ RBAC·감사) ───────────── -->

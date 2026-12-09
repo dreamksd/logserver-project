@@ -11,8 +11,11 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from fastapi import HTTPException
+
 from ..models.correlate import CorrelateRequest, CorrQuery, PivotRequest, TimelineRequest
 from ..os_client import get_client
+from . import pivot_query as pq
 from .query_builder import build_query, check_shards
 
 TS_SAMPLE = 50
@@ -321,49 +324,62 @@ def _flatten(d: Any, prefix: str = "") -> list[tuple[str, Any]]:
     return out
 
 
-def _phrase(v: str) -> dict:
-    esc = v.replace("\\", "\\\\").replace('"', '\\"')
-    return {"query_string": {"query": f'"{esc}"', "lenient": True}}
+def _field_caps(index: str, names: list[str]) -> dict:
+    """{field: {type: [indices] | None}} — 형식이 섞인 필드만 indices 가 채워진다."""
+    if not names:
+        return {}
+    r = get_client().field_caps(index=index, fields=",".join(names), ignore_unavailable=True, allow_no_indices=True)
+    return {f: {t: (v.get("indices") or None) for t, v in types.items() if t not in ("object", "nested")}
+            for f, types in (r.get("fields") or {}).items()}
 
 
 def pivot(req: PivotRequest) -> dict:
-    """값 1~10개로 전체 인덱스 피벗. op=and: 모든 값 포함 / or: 하나라도 포함."""
+    """검색식(필드=값, AND/OR/NOTAND/NOTOR, 괄호) 피벗 — services/pivot_query.py 문법."""
     t0 = time.monotonic()
-    terms = req.values
-    clauses = [_phrase(t) for t in terms]
-    cond = {"must": clauses} if req.op == "and" else {"should": clauses, "minimum_should_match": 1}
+    text = req.query if req.query is not None else pq._phrase(req.value)
+    try:
+        node, leaves = pq.parse(text)
+    except pq.PivotSyntaxError as e:
+        raise HTTPException(400, f"검색식 오류: {e}")
+    caps = _field_caps(req.index, pq.fields(leaves))
+    warnings = [f"{lf.alias_from} → {lf.field} 로 해석" for lf in leaves if lf.alias_from]
+    warnings += [f"필드 없음: {f} (대상 인덱스에 없는 필드 — 결과 0건 가능)" for f in pq.fields(leaves) if not caps.get(f)]
     body = {
         "size": req.size, "track_total_hits": True, "sort": [{"@timestamp": {"order": "desc", "unmapped_type": "date"}}],
-        "query": {"bool": {"filter": [{"range": {"@timestamp": {"gte": req.time_from, "lte": req.time_to}}}], **cond}},
+        "query": {"bool": {"filter": [{"range": {"@timestamp": {"gte": req.time_from, "lte": req.time_to}}}],
+                           "must": [pq.compile_query(node, caps)]}},
         "aggs": {
             "by_index": {"terms": {"field": "_index", "size": 100}},
             "by_dataset": {"terms": {"field": "event.dataset", "size": 30, "missing": "(none)"}},
             "hist": {"auto_date_histogram": {"field": "@timestamp", "buckets": 48}},
-            "by_term": {"filters": {"filters": {str(i): c for i, c in enumerate(clauses)}}},
+            "by_term": {"filters": {"filters": {str(lf.idx): pq.leaf_query(lf, caps) for lf in leaves}}},
         },
     }
     r = get_client().search(index=req.index, body=body, ignore_unavailable=True, allow_no_indices=True)
-    lows = [t.lower() for t in terms]
+    fails = (r.get("_shards") or {}).get("failed", 0)
+    if fails:
+        reasons = {((f.get("reason") or {}).get("reason") or "")[:160] for f in r["_shards"].get("failures", [])}
+        warnings.append(f"샤드 {fails}개 검색 실패: " + " / ".join(sorted(reasons))[:400])
+    hl = [x.lower() for x in pq.highlights(leaves)]
+    by_idx = {f"t{lf.idx}": lf for lf in leaves}
     hits, field_count = [], {}
     for h in r["hits"]["hits"]:
         s = h["_source"]
-        flat = [(p, x) for p, x in _flatten(s) if x is not None and p != "event.original"]
-        mf, mt = set(), []
-        for t, tl in zip(terms, lows):
-            fs = {p for p, x in flat if str(x).lower() == tl or (isinstance(x, str) and tl in x.lower())}
-            if fs:
-                mt.append(t)
-                mf |= fs
+        matched = [by_idx[n] for n in sorted(h.get("matched_queries") or []) if n in by_idx]
+        mf = {lf.field for lf in matched if lf.field and lf.field != "_index"}
+        if any(lf.field is None for lf in matched) and hl:
+            mf |= {p for p, x in _flatten(s) if x is not None and p != "event.original"
+                   and any(str(x).lower() == t or (isinstance(x, str) and t in x.lower()) for t in hl)}
         for f in mf:
             field_count[f] = field_count.get(f, 0) + 1
-        hits.append({"index": h["_index"], "id": h["_id"], "time": s.get("@timestamp"),
-                     "summary": _summary(s), "matched_fields": sorted(mf), "matched_terms": mt, "source": s})
+        hits.append({"index": h["_index"], "id": h["_id"], "time": s.get("@timestamp"), "summary": _summary(s),
+                     "matched_fields": sorted(mf), "matched_terms": [lf.label for lf in matched], "source": s})
     aggs = r.get("aggregations") or {}
     tb = aggs.get("by_term", {}).get("buckets", {})
     return {
-        "value": " , ".join(terms), "values": terms, "op": req.op,
+        "value": text, "normalized": pq.normalized(node), "warnings": warnings, "highlights": pq.highlights(leaves),
         "took_ms": int((time.monotonic() - t0) * 1000), "total": r["hits"]["total"]["value"],
-        "by_term": [{"key": t, "count": tb.get(str(i), {}).get("doc_count", 0)} for i, t in enumerate(terms)],
+        "by_term": [{"key": lf.label, "count": tb.get(str(lf.idx), {}).get("doc_count", 0)} for lf in leaves],
         "by_index": [{"key": b["key"], "count": b["doc_count"]} for b in aggs.get("by_index", {}).get("buckets", [])],
         "by_dataset": [{"key": b["key"], "count": b["doc_count"]} for b in aggs.get("by_dataset", {}).get("buckets", [])],
         "histogram": [{"time": b["key_as_string"], "count": b["doc_count"]} for b in aggs.get("hist", {}).get("buckets", [])],

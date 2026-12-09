@@ -86,23 +86,20 @@ class TimelineRequest(BaseModel):
 
 
 class PivotRequest(BaseModel):
-    value: str | None = Field(None, min_length=1, max_length=300, description="단일 값 (하위 호환)")
-    values: list[str] | None = Field(None, min_length=1, max_length=10, description="여러 값 (최대 10개)")
-    op: Literal["and", "or"] = Field("or", description="and: 모든 값 포함 / or: 하나라도 포함")
+    query: str | None = Field(None, min_length=1, max_length=1000,
+                              description="검색식: 필드=값 / 값, AND·OR·NOTAND·NOTOR, 괄호 (services/pivot_query.py)")
+    value: str | None = Field(None, min_length=1, max_length=300, description="값 하나 그대로 검색 (하위 호환)")
     index: IndexPattern = "logs-*,metrics-*,alerts-*"
     time_from: TimeExpr = "now-24h"
     time_to: TimeExpr = "now"
     size: int = Field(100, ge=1, le=500)
 
     @model_validator(mode="after")
-    def _terms(self):
-        raw = self.values if self.values else ([self.value] if self.value else [])
-        terms = list(dict.fromkeys(t.strip() for t in raw if t and t.strip()))
-        if not terms:
-            raise ValueError("value 또는 values 에 검색 값이 하나 이상 필요")
-        if any(len(t) > 300 for t in terms):
-            raise ValueError("검색 값은 300자 이하")
-        self.values = terms
+    def _need(self):
+        if not (self.query or "").strip() and not (self.value or "").strip():
+            raise ValueError("query 또는 value 필요")
+        if self.query is not None and not self.query.strip():
+            self.query = None
         return self
 
 
