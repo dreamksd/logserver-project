@@ -487,7 +487,7 @@ function eventList(events, req, hl) {
 /* JSON 뷰: 값 클릭 → 피벗 */
 function jsonView(obj, hl) {
   const pre = h('div', { class: 'json' });
-  const hlLower = (hl || '').toLowerCase();
+  const hls = (Array.isArray(hl) ? hl : [hl || '']).map(x => String(x).toLowerCase()).filter(Boolean);
   const walk = (v, indent, keyName) => {
     const pad = '  '.repeat(indent);
     const line = h('div');
@@ -501,7 +501,7 @@ function jsonView(obj, hl) {
       return;
     }
     const txt = typeof v === 'string' ? JSON.stringify(v) : String(v);
-    const hit = hlLower && String(v).toLowerCase().includes(hlLower);
+    const hit = hls.some(x => String(v).toLowerCase().includes(x));
     line.append(h('span', { class: 'jv' + (hit ? ' hit' : ''), title: '클릭하여 이 값으로 피벗',
       onclick: () => pivotTo(String(v)) }, txt));
     pre.append(line);
@@ -560,18 +560,25 @@ async function saveSearch() {
 
 /* ---------- 피벗 ---------- */
 function pivotTo(value) {
+  // 결과 값 클릭 등으로 들어온 값은 쉼표가 있어도 값 하나로 검색
   switchTab('pivot');
   $('#pivotValue').value = value;
-  runPivot();
+  runPivot([String(value)]);
 }
 
-async function runPivot() {
-  const value = $('#pivotValue').value.trim();
-  if (!value) return;
+const PIVOT_MAX = 10;
+function pivotTerms() {
+  return [...new Set($('#pivotValue').value.split(',').map(x => x.trim()).filter(Boolean))];
+}
+
+async function runPivot(fixed) {
+  const values = Array.isArray(fixed) ? fixed : pivotTerms();
+  if (!values.length) return;
   const out = $('#pivotResult');
+  if (values.length > PIVOT_MAX) { out.replaceChildren(h('div', { class: 'err' }, `값은 최대 ${PIVOT_MAX}개까지 입력할 수 있습니다 (현재 ${values.length}개)`)); return; }
   out.replaceChildren(h('div', { class: 'loading' }, '검색 중…'));
   try {
-    const res = await api('/correlate/pivot', { value, index: $('#pivotIndex').value.trim(), ...timeRange(), size: 200 });
+    const res = await api('/correlate/pivot', { values, op: $('#pivotOp').value, index: $('#pivotIndex').value.trim(), ...timeRange(), size: 200 });
     renderPivot(res);
   } catch (e) { out.replaceChildren(h('div', { class: 'err' }, e.message)); }
 }
@@ -604,21 +611,30 @@ function histogram(items) {
 
 function renderPivot(res) {
   const out = $('#pivotResult');
+  const terms = res.values || [res.value];
+  const multi = terms.length > 1;
+  const opLabel = res.op === 'and' ? 'AND · 모두 포함' : 'OR · 하나라도 포함';
   out.replaceChildren(
     h('div', { class: 'stats' },
-      h('div', { class: 'stat' }, h('div', { class: 'k' }, '검색 값'), h('div', { class: 'v mono' }, res.value)),
+      h('div', { class: 'stat' }, h('div', { class: 'k' }, multi ? `검색 값 ${terms.length}개` : '검색 값'),
+        multi ? h('div', { class: 'chips' }, terms.map(t => h('span', { class: 'chip mono', title: '이 값 하나로 피벗', style: 'cursor:pointer', onclick: () => pivotTo(t) }, t)))
+          : h('div', { class: 'v mono' }, terms[0]),
+        multi ? h('div', { class: 's' }, opLabel) : null),
       h('div', { class: 'stat' }, h('div', { class: 'k' }, '일치 문서'), h('div', { class: 'v' }, fmtNum(res.total)),
         h('div', { class: 's' }, `${res.took_ms}ms`)),
       h('div', { class: 'stat' }, h('div', { class: 'k' }, '인덱스 수'), h('div', { class: 'v' }, res.by_index.length))),
     histogram(res.histogram),
     h('div', { class: 'pv-grid' },
+      multi ? h('div', { class: 'card', style: 'grid-column:1/-1' }, h('h3', { class: 'hint' }, `값별 일치 문서 (${opLabel} 결과 안에서)`),
+        bars(res.by_term || [], v => pivotTo(v))) : null,
       h('div', { class: 'card' }, h('h3', { class: 'hint' }, '인덱스별'), bars(res.by_index)),
       h('div', { class: 'card' }, h('h3', { class: 'hint' }, '데이터셋별 (event.dataset)'), bars(res.by_dataset)),
       h('div', { class: 'card', style: 'grid-column:1/-1' }, h('h3', { class: 'hint' }, '값이 나타난 필드 (표본 기준)'),
         h('div', { class: 'chips' }, res.matched_fields.map(([f, c]) => h('span', { class: 'chip' }, `${f} · ${c}`))))),
     h('div', { class: 'section-title' }, h('h2', null, `이벤트 (최신 ${fmtNum(res.hits.length)}건)`),
       h('span', { class: 'hint' }, '행 클릭 → 원문, 값 클릭 → 재피벗')),
-    eventList(res.hits.map(x => ({ ...x, label: x.index })), null, res.value));
+    eventList(res.hits.map(x => ({ ...x, label: x.index,
+      matched_fields: multi ? [`[${(x.matched_terms || []).join(', ')}]`, ...(x.matched_fields || [])] : x.matched_fields })), null, terms));
 }
 
 /* ---------- 대시보드 (백엔드 /api/v1/dashboards 위젯 렌더러) ---------- */
@@ -768,7 +784,7 @@ function applyHash(tabOnly = false) {
   const tab = p.get('tab') || (p.get('pivot') ? 'pivot' : (p.get('template') !== null ? 'corr' : null));
   if (['corr', 'pivot', 'dash', 'dev', 'det', 'inc', 'adm'].includes(tab)) switchTab(tab);
   if (tab === 'inc' && p.get('inc') && !tabOnly && typeof openIncident === 'function') openIncident(p.get('inc'));
-  if (tab === 'pivot') { if (p.get('pivot')) $('#pivotValue').value = p.get('pivot'); $('#pivotValue').focus(); }
+  if (tab === 'pivot') { if (p.get('pivot')) $('#pivotValue').value = p.get('pivot'); if (['and', 'or'].includes(p.get('op'))) $('#pivotOp').value = p.get('op'); $('#pivotValue').focus(); }
   if (tabOnly) return;                     // API 키 입력 전: 탭만 맞춰 두고, 키 저장 후 다시 호출
   const t = p.get('time');
   if (t && [...$('#timePreset').options].some(o => o.value === t)) { $('#timePreset').value = t; $('#customTime').hidden = true; }
@@ -799,8 +815,9 @@ function init() {
   $('#runBtn').addEventListener('click', runCorrelate);
   $('#toRuleBtn').addEventListener('click', toRule);
   $('#saveBtn').addEventListener('click', saveSearch);
-  $('#pivotBtn').addEventListener('click', runPivot);
+  $('#pivotBtn').addEventListener('click', () => runPivot());
   $('#pivotValue').addEventListener('keydown', e => { if (e.key === 'Enter') runPivot(); });
+  $('#pivotOp').addEventListener('change', () => { if (pivotTerms().length > 1) runPivot(); });
 
   const tsel = $('#templateSel');
   TEMPLATES.forEach((t, i) => tsel.append(h('option', { value: i }, t.name)));

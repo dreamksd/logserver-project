@@ -114,6 +114,7 @@ svg.chart .grid { stroke: var(--line); }
 
 .pivot-bar { display: flex; gap: 10px; flex-wrap: wrap; }
 .pivot-bar #pivotValue { flex: 1; min-width: 260px; font-size: 15px; padding: 8px 10px; }
+.pivot-bar #pivotOp { font-size: 13px; padding: 6px 8px; }
 .pivot-bar #pivotIndex { width: 240px; font-family: var(--mono); font-size: 12px; }
 .pv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 @media (max-width: 860px) { .pv-grid { grid-template-columns: 1fr; } .ev-head { grid-template-columns: 1fr; } }

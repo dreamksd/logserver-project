@@ -156,11 +156,15 @@
   <!-- ───────────── 피벗 ───────────── -->
   <section id="tab-pivot" class="tabpanel" hidden>
     <div class="card pivot-bar">
-      <input id="pivotValue" type="search" placeholder="IP, 계정, 호스트명, 해시 등 값 하나 입력 → 모든 로그·메트릭·알림에서 검색">
+      <input id="pivotValue" type="search" placeholder="IP, 계정, 호스트명, 해시 등 입력 (여러 값은 쉼표로 구분, 최대 10개) → 모든 로그·메트릭·알림에서 검색">
+      <select id="pivotOp" title="여러 값일 때 검색 조건">
+        <option value="or">OR · 하나라도 포함</option>
+        <option value="and">AND · 모두 포함</option>
+      </select>
       <input id="pivotIndex" type="text" value="logs-*,metrics-*,alerts-*" title="대상 인덱스">
       <button id="pivotBtn" class="btn primary">피벗</button>
     </div>
-    <p class="hint">결과의 JSON 값이나 필드를 클릭하면 그 값으로 다시 피벗합니다.</p>
+    <p class="hint">여러 값은 쉼표(,)로 구분합니다. 예: <span class="mono">203.0.113.80, admin</span> — AND 는 모든 값이 함께 나온 로그, OR 는 하나라도 나온 로그. 결과의 JSON 값을 클릭하면 그 값 하나로 다시 피벗합니다.</p>
     <div id="pivotResult"></div>
   </section>
   <!-- ───────────── 관리 (⑤ RBAC·감사) ───────────── -->
