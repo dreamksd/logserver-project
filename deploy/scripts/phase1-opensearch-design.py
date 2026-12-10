@@ -218,7 +218,7 @@ put_policy("siem-logs-30d", {"policy": {
          "transitions": [{"state_name": "delete", "conditions": {"min_index_age": "30d"}}]},
         {"name": "delete", "actions": [{"delete": {}}], "transitions": []}],
     "ism_template": [{"index_patterns": ["fw-*", "security-*", "system-*", "network-*", "app-*",
-                                         "unknown-syslog-*", "siem-parse-failed-*", "siem-health-*"], "priority": 100}]}})
+                                         "unknown-syslog-*", "siem-parse-failed-*", "siem-health-2*"], "priority": 100}]}})  # 날짜형만: siem-health-latest 는 상시 인덱스라 read_only 금지
 put_policy("siem-meta-365d", {"policy": {
     "description": "탐지 경보/감사 로그 365일 보존 — 설계서 10.5",
     "default_state": "hot",

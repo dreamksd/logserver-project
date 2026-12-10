@@ -455,7 +455,7 @@ async function loadRecentSample() {
   const ip = (DEV.editing.ip || '').trim();
   if (!ip) { toast('IP 를 먼저 입력하세요.'); return; }
   try {
-    const res = await api('/search', { index: 'logs-syslog-*', query: `log.source.ip:"${ip}"`, time_from: 'now-7d', time_to: 'now',
+    const res = await api('/search', { index: 'logs-all', query: `log.source.ip:"${ip}"`, time_from: 'now-7d', time_to: 'now',
       size: 5, fields: ['event.original'] });
     const lines = (res.hits || []).map(x => x.source?.event?.original).filter(Boolean).map(s => s.trimEnd());
     if (!lines.length) { toast('최근 7일간 이 IP 에서 받은 로그가 없습니다.', 3500); return; }
