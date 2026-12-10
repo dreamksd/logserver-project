@@ -108,6 +108,7 @@ index_pattern("siem-ip-logs", "logs-all",
               extra=[scripted("kst_hour", KST_HOUR, "number"), scripted("kst_weekday", KST_DOW, "string")])
 index_pattern("siem-ip-fw", "fw-*")
 index_pattern("siem-ip-sec", "fw-*,security-*")
+index_pattern("siem-ip-fwwaf", "fw-*,security-waf-*")   # 07: 방화벽 + 웹방화벽
 index_pattern("siem-ip-sys", "system-linux-*,system-windows-*",
               extra=[scripted("kst_hour", KST_HOUR, "number"), scripted("kst_weekday", KST_DOW, "string")])
 index_pattern("siem-ip-incidents", "siem-incidents*", time_field=None,
@@ -278,7 +279,7 @@ def search(sid, title, ip, columns, query=""):
 # 관제 화면 이동 — 분류별 표 + 현재 화면 강조 (OSD 마크다운은 html:false → 표·굵게·이모지만 사용)
 NAV_GROUPS = [("📊 관제 현황", [("siem-d01-main", "01 통합 보안관제 메인"), ("siem-d02-live", "02 실시간 로그 모니터링"),
                                 ("siem-d03-events", "03 보안 이벤트 현황"), ("siem-d05-severity", "05 위험도별 이벤트")]),
-              ("🎯 위협 분석", [("siem-d06-geo", "06 공격 IP·국가별 현황"), ("siem-d07-fw", "07 방화벽·IPS 분석"),
+              ("🎯 위협 분석", [("siem-d06-geo", "06 공격 IP·국가별 현황"), ("siem-d07-fw", "07 방화벽·IPS·WAF 분석"),
                                 ("siem-d10-mitre", "10 MITRE ATT&CK 현황"), ("siem-d11-detail", "11 탐지 이벤트 상세")]),
               ("🖥️ 서버·계정", [("siem-d08-server", "08 서버 보안 이벤트"), ("siem-d09-login", "09 사용자 로그인 분석")]),
               ("⚙️ 수집·운영", [("siem-d04-devices", "04 장비별 로그 수집"), ("siem-d12-health", "12 장애·수집 상태")]),
@@ -494,33 +495,50 @@ dashboard("siem-d06-geo", "06 공격 IP 및 국가별 현황",
           "설계서 13.3 화면 6 — 외부 출발지(RFC1918 제외). GeoIP: Vector geo_enrich + DB-IP City Lite(월간 갱신). "
           "테스트 서버의 RFC 5737 대역은 lab 국가 배정(siem.geo.source:lab-rfc5737). 폐쇄망이면 지도 타일 서버 설정 필요 [확인 필요]", d6, "now-24h", 60000)
 
-# ═════════ 화면 7. 방화벽 및 IPS ═════════
+# ═════════ 화면 7. 방화벽 · IPS · 웹방화벽 ═════════
 IPS = "event.category:intrusion_detection or threat.name:*"
+FW7 = "not event.code:waf_audit"     # 웹방화벽 관리자 감사 로그는 트래픽 분석에서 제외
+WAF = "siem.log_type:security-waf and event.code:waf_sec"
 d7 = [
     (NAV, V, 0, 0, 48, 4),
-    (controls("siem-v07-ctl", "필터: 장비 · 액션 · 정책 · 존", "siem-ip-fw",
-              [("device.name", "장비"), ("siem.action", "액션"), ("rule.name", "정책"), ("observer.ingress.zone", "From 존")]), V, 0, 4, 48, 5),
-    (vis("siem-v07-allowdeny", "허용 / 차단 추이", "line", p_xy("line", "normal"),
-         [count("세션"), dhist(), filters("group", [("허용", "siem.action:allow"), ("차단", DENY)])], "siem-ip-fw",
-         colors=ACT_COLORS), V, 0, 9, 24, 12),
+    (controls("siem-v07-ctl", "필터: 로그 유형 · 장비 · 액션 · 정책/시그니처 · 존", "siem-ip-fwwaf",
+              [("siem.log_type", "로그 유형"), ("device.name", "장비"), ("siem.action", "액션"),
+               ("rule.name", "정책/시그니처"), ("observer.ingress.zone", "From 존")]), V, 0, 4, 48, 5),
+    (vis("siem-v07-allowdeny", "허용 / 차단 추이 (방화벽 + 웹방화벽)", "line", p_xy("line", "normal"),
+         [count("세션"), dhist(), filters("group", [("허용", "siem.action:allow"), ("차단", DENY)])], "siem-ip-fwwaf",
+         FW7, colors=ACT_COLORS), V, 0, 9, 24, 12),
     (vis("siem-v07-port", "목적지 포트 Top 20", "histogram", p_xy(),
          [count("세션"), terms("destination.port", "segment", 20, "포트"), filters("group", [("허용", "siem.action:allow"), ("차단", DENY)])],
-         "siem-ip-fw", colors=ACT_COLORS), V, 24, 9, 24, 12),
-    (vis("siem-v07-policy", "정책별 히트 수", "table", p_table(15),
+         "siem-ip-fwwaf", FW7, colors=ACT_COLORS), V, 24, 9, 24, 12),
+    (vis("siem-v07-policy", "방화벽 정책별 히트 수", "table", p_table(15),
          [count("히트"), terms("rule.name", "bucket", 30, "정책", missing=True), terms("device.name", "bucket", 3, "장비"),
-          metric("max", "@timestamp", "최근 히트")], "siem-ip-fw", "not " + IPS), V, 0, 21, 24, 14),
-    (vis("siem-v07-sig", "IPS 시그니처 Top 20", "table", p_table(15),
-         [count("탐지"), terms("threat.name", "bucket", 20, "시그니처"), terms("siem.severity", "bucket", 1, "위험도"),
-          metric("cardinality", "destination.ip", "대상 수")], "siem-ip-fw", IPS), V, 24, 21, 24, 14),
-    (vis("siem-v07-ipsallow", "IPS 탐지 + 방화벽 허용 (우선 확인)", "table", p_table(),
+          metric("max", "@timestamp", "최근 히트")], "siem-ip-fwwaf", f"not ({IPS}) and not siem.log_type:security-waf"), V, 0, 21, 24, 14),
+    (vis("siem-v07-sig", "IPS · 웹방화벽 시그니처 Top 20", "table", p_table(15),
+         [count("탐지"), terms("threat.name", "bucket", 20, "시그니처"), terms("device.name", "bucket", 2, "장비"),
+          terms("siem.severity", "bucket", 1, "위험도"), metric("cardinality", "destination.ip", "대상 수")],
+         "siem-ip-fwwaf", IPS), V, 24, 21, 24, 14),
+    (vis("siem-v07-ipsallow", "IPS · 웹방화벽 탐지 후 통과 (우선 확인)", "table", p_table(),
          [count("건수"), terms("threat.name", "bucket", 10, "시그니처"), terms("source.ip", "bucket", 5, "출발지"),
-          terms("destination.ip", "bucket", 3, "목적지")], "siem-ip-fw", f"({IPS}) and siem.action:allow"), V, 0, 35, 24, 13),
+          terms("destination.ip", "bucket", 3, "목적지")], "siem-ip-fwwaf", f"({IPS}) and siem.action:(allow or alert)",
+         desc="차단되지 않은 위협 탐지 (방화벽 allow, 웹방화벽 탐지 전용 모드 alert)"), V, 0, 35, 24, 13),
     (vis("siem-v07-zone", "존 간 트래픽 (From → To)", "heatmap", p_heat("Blues"),
          [count("세션"), terms("observer.ingress.zone", "segment", 8, "From"), terms("observer.egress.zone", "group", 8, "To")],
          "siem-ip-fw", "observer.ingress.zone:*"), V, 24, 35, 24, 13),
+    (vis("siem-v07-waf-trend", "웹방화벽 공격 유형 추이", "line", p_xy("line", "normal"),
+         [count("탐지"), dhist(), terms("rule.name", "group", 8, "공격 유형")], "siem-ip-fwwaf", WAF), V, 0, 48, 24, 12),
+    (vis("siem-v07-waf-target", "웹방화벽 공격 대상 Top (앱 · 경로)", "table", p_table(10),
+         [count("탐지"), terms("url.domain", "bucket", 10, "앱(도메인)"), terms("url.path", "bucket", 5, "경로"),
+          terms("siem.action", "bucket", 2, "액션")], "siem-ip-fwwaf", WAF), V, 24, 48, 24, 12),
+    (vis("siem-v07-waf-src", "웹방화벽 공격 출발지 Top", "table", p_table(10),
+         [count("탐지"), terms("source.ip", "bucket", 15, "출발지"), metric("cardinality", "rule.name", "공격 유형 수"),
+          metric("max", "@timestamp", "최근 탐지")], "siem-ip-fwwaf", WAF), V, 0, 60, 24, 12),
+    (vis("siem-v07-waf-status", "웹방화벽 접근 로그 응답 코드", "histogram", p_xy(),
+         [count("요청"), dhist(), terms("http.response.status_code", "group", 8, "응답 코드")], "siem-ip-fwwaf",
+         "siem.log_type:security-waf and event.code:waf_access"), V, 24, 60, 24, 12),
 ]
-dashboard("siem-d07-fw", "07 방화벽 및 IPS 이벤트 분석",
-          "설계서 13.3 화면 7 — 좌 FW / 우 IPS. 이 서버는 별도 IPS 인덱스(security-ids-*)가 없어 방화벽 위협 로그로 대체", d7, "now-24h", 60000)
+dashboard("siem-d07-fw", "07 방화벽 · IPS · 웹방화벽 이벤트 분석",
+          "설계서 13.3 화면 7 — 좌 FW / 우 IPS, 하단 웹방화벽(security-waf). 이 서버는 별도 IPS 인덱스(security-ids-*)가 없어 "
+          "방화벽 위협 로그로 대체. 웹방화벽 관리자 감사(waf_audit)는 트래픽 분석에서 제외", d7, "now-24h", 60000)
 
 # ═════════ 화면 8. 서버 보안 이벤트 ═════════
 SRV = [("인증 실패", "event.category:authentication and event.outcome:failure"),
