@@ -167,7 +167,8 @@ transforms:
       fortigate: '.device.parser_id == "fortigate"'
       checkpoint: '.device.parser_id == "checkpoint"'
       juniper_srx: '.device.parser_id == "juniper-srx"'
-      kv_alias: '.device.parser_id == "ahnlab-trusguard" || .device.parser_id == "piolink-webfront" || .device.parser_id == "generic-kv"'
+      kv_alias: '.device.parser_id == "ahnlab-trusguard" || .device.parser_id == "generic-kv"'
+      piolink_webfront: '.device.parser_id == "piolink-webfront"'
       linux: '.device.parser_id == "linux"'
       windows: '.device.parser_id == "windows"'
 
@@ -196,6 +197,11 @@ transforms:
     inputs: [vendor_route.kv_alias]
     file: /var/lib/log-platform/vector/parsers/kv-alias.vrl
 
+  vp_piolink_webfront:            # PIOLINK WEBFRONT-K 전용 (운영 장비 샘플 형식 waf_sec/waf_access/waf_audit)
+    type: remap
+    inputs: [vendor_route.piolink_webfront]
+    file: /var/lib/log-platform/vector/parsers/piolink-webfront.vrl
+
   vp_linux:
     type: remap
     inputs: [vendor_route.linux]
@@ -208,7 +214,7 @@ transforms:
 
   device_parse:                    # 장비별 파싱 (웹 UI '수집 장비' 화면 설정 → 백엔드가 생성)
     type: remap
-    inputs: [vendor_route._unmatched, vp_paloalto, vp_fortigate, vp_checkpoint, vp_juniper_srx, vp_kv_alias, vp_linux, vp_windows]
+    inputs: [vendor_route._unmatched, vp_paloalto, vp_fortigate, vp_checkpoint, vp_juniper_srx, vp_kv_alias, vp_piolink_webfront, vp_linux, vp_windows]
     file: /var/lib/log-platform/vector/device_parsers.vrl
 
   geo_enrich:                    # GeoIP 보강 (source/destination.geo.*) — /etc/vector/geo_enrich.vrl

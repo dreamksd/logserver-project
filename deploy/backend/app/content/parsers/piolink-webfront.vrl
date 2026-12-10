@@ -1,0 +1,101 @@
+# PIOLINK WEBFRONT-K 전용 파서 — 실제 장비 샘플 형식(2026-12-10 제공) 기준, 공식 로그 매뉴얼은 확인 필요
+#   <ts> <host> waf_sec:    action= app= src_ip= src_port= dst_ip= dst_port= method= uri= sig_id= sig_name="" severity=
+#   <ts> <host> waf_access: src_ip= app= method= uri= status= bytes= user_agent=""
+#   <ts> <host> waf_audit:  admin= action= target= status= msg=""
+#   ts 예) 2026-12-08 10:03:12+09:00  (syslog PRI <n> 가 앞에 붙어도 처리)
+if pid == "piolink-webfront" {
+  wm, we = parse_regex(raw0, r'^(?:<\d{1,3}>)?(?:1 )?(?P<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?) (?P<host>\S+) (?P<type>waf_[A-Za-z0-9_]+):? ?(?P<body>[^\r\n]*)$')
+  wk = {}
+  wke = "no header"
+  if we == null {
+    wk, wke = parse_key_value(string(wm.body) ?? "", key_value_delimiter: "=", field_delimiter: " ")
+  }
+  if wke != null || length(wk) < 1 {
+    .tags = push(array(.tags) ?? [], "device_parse_failure")
+  } else {
+    lib_ok = true
+    wt = downcase(string(wm.type) ?? "")
+    .kv = wk
+    .siem.parser = pid
+    .tags = filter(array(.tags) ?? []) -> |_i, v| { v != "syslog_parse_failure" }
+    .observer.vendor = "PIOLINK"
+    .observer.product = "WEBFRONT-K"
+    .observer.type = "waf"
+    .observer.hostname = wm.host
+    .host.name = wm.host
+    .event.dataset = "piolink.webfront"
+    .event.code = wt
+    .message = wm.body
+
+    # 장비 시각 (KST 오프셋 포함) — 수신 시각과 24시간 이상 차이 나면 수신 시각 유지 (syslog_normalize 와 동일 기준)
+    wts = replace(string(wm.ts) ?? "", "T", " ")
+    wtp, wte = parse_timestamp(wts, "%Y-%m-%d %H:%M:%S%:z")
+    if wte != null { wtp, wte = parse_timestamp(wts, "%Y-%m-%d %H:%M:%S%.f%:z") }
+    if wte != null { wtp, wte = parse_timestamp(wts, "%Y-%m-%d %H:%M:%S", timezone: "Asia/Seoul") }
+    if wte == null && is_timestamp(.event.created) {
+      wd = to_unix_timestamp(timestamp!(wtp)) - to_unix_timestamp(timestamp!(.event.created))
+      if wd < 86400 && wd > -86400 { ."@timestamp" = wtp }
+    }
+
+    wsip = string(wk.src_ip || "") ?? ""
+    if is_ipv4(wsip) || is_ipv6(wsip) { .source.ip = wsip }
+    wdip = string(wk.dst_ip || "") ?? ""
+    if is_ipv4(wdip) || is_ipv6(wdip) { .destination.ip = wdip }
+    if wk.src_port != null { .source.port = to_int(wk.src_port) ?? null }
+    if wk.dst_port != null { .destination.port = to_int(wk.dst_port) ?? null }
+    if wk.app != null { .url.domain = wk.app }
+    if wk.method != null { .http.request.method = upcase(string(wk.method) ?? "") }
+    wuri = string(wk.uri || "") ?? ""
+    if wuri != "" {
+      .url.original = wuri
+      wu, wue = parse_regex(wuri, r'^(?P<path>[^?#]*)(?:\?(?P<query>[^#]*))?')
+      if wue == null {
+        .url.path = wu.path
+        if wu.query != null && wu.query != "" { .url.query = wu.query }
+      }
+    }
+
+    if wt == "waf_sec" {
+      .event.kind = "alert"
+      .event.category = ["web", "intrusion_detection"]
+      wa = downcase(string(wk.action) ?? "")
+      .event.action = wa
+      .event.type = if includes(["block", "blocked", "deny", "drop", "reject"], wa) { ["denied"] } else { ["info"] }
+      if wk.sig_id != null { .rule.id = to_string(wk.sig_id) ?? null }
+      if wk.sig_name != null {
+        .rule.name = wk.sig_name
+        .threat.name = wk.sig_name
+      }
+      sev_txt = string(wk.severity || "") ?? ""
+    } else if wt == "waf_access" {
+      .event.kind = "event"
+      .event.category = ["web"]
+      .event.type = ["access"]
+      .event.action = "access"
+      .siem.action = "allow"
+      if wk.status != null {
+        wst = to_int(wk.status) ?? null
+        .http.response.status_code = wst
+        if is_integer(wst) { .event.outcome = if int!(wst) >= 400 { "failure" } else { "success" } }
+      }
+      if wk.bytes != null { .http.response.bytes = to_int(wk.bytes) ?? null }
+      if wk.user_agent != null { .user_agent.original = wk.user_agent }
+    } else if wt == "waf_audit" {
+      .event.kind = "event"
+      .event.category = ["configuration"]
+      .event.type = ["change"]
+      .event.action = downcase(string(wk.action) ?? "")
+      if wk.admin != null { .user.name = wk.admin }
+      ws = downcase(string(wk.status) ?? "")
+      if includes(["success", "ok", "succeeded"], ws) { .event.outcome = "success" }
+      if includes(["fail", "failed", "failure", "error"], ws) { .event.outcome = "failure" }
+      if wk.msg != null { .message = wk.msg }
+    } else {
+      .event.category = ["web"]
+      wa2 = string(wk.action || "") ?? ""
+      if wa2 != "" { .event.action = downcase(wa2) }
+      sev_txt = string(wk.severity || "") ?? ""
+    }
+    .log.parser = "piolink-webfront:" + wt
+  }
+}

@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 CONTENT = Path(__file__).resolve().parent.parent / "content" / "parsers"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 @dataclass(frozen=True)
@@ -107,13 +107,17 @@ PARSERS: dict[str, ParserDef] = {p.id: p for p in [
             "<129>Dec  8 09:00:03 TG-01 TrusGuard: type=IPS action=drop proto=TCP src=198.51.100.72 sport=41000 dst=10.10.100.10 dport=80 attack_name=\"HTTP Directory Traversal\" severity=high",
         )),
     ParserDef(
-        id="piolink-webfront", name="PIOLINK WEBFRONT-K (형식 미확인)", vendor="piolink", device_type="waf",
-        method="key_value(alias)", log_type="security-waf", log_kinds=("detect",), verification="unverified",
-        reference="공식 문서상 확인 불가(확인 필요) — 피오링크 기술지원 포털의 WEBFRONT-K 로그 메시지 매뉴얼 확인",
-        file="kv-alias",
-        note="공통 key=value 별칭 파서(client_ip/server_ip/url/host/method/status/attack_name 등). 실제 샘플 확보 후 전용 파서로 교체.",
+        id="piolink-webfront", name="PIOLINK WEBFRONT-K (실제 샘플 기반)", vendor="piolink", device_type="waf",
+        method="regex+key_value", log_type="security-waf", log_kinds=("waf_sec", "waf_access", "waf_audit"),
+        verification="unverified",
+        reference="공식 문서상 확인 불가(확인 필요) — 2026-12-10 운영 장비 샘플 3종 기준. 피오링크 기술지원 포털의 WEBFRONT-K 로그 매뉴얼로 필드 정의 확인 필요",
+        file="piolink-webfront",
+        note="'<시각+09:00> <호스트> waf_sec|waf_access|waf_audit: key=value' 형식. sig_name→threat.name/rule.name, uri→url.original, "
+             "app→url.domain, admin→user.name(감사), status→http.response.status_code(접근)/event.outcome(감사). syslog PRI 유무 모두 처리.",
         samples=(
-            "<132>Dec  8 09:00:04 WF-01 webfront: log_type=detect app_name=www rule_name=\"SQL Injection\" severity=high action=block client_ip=198.51.100.80 client_port=50000 server_ip=10.10.100.10 server_port=80 method=GET host=www.corp.local url=\"/login.php?id=1%27%20or%201=1--\" status=403 attack_name=\"SQL Injection\"",
+            '2026-12-08 10:03:12+09:00 webfront-k-01 waf_sec: action=BLOCK app=shop.example.com src_ip=203.0.113.45 src_port=51234 dst_ip=10.10.1.20 dst_port=443 method=POST uri=/login sig_id=100201 sig_name="SQL Injection Attempt" severity=HIGH',
+            '2026-12-08 10:03:15+09:00 webfront-k-01 waf_access: src_ip=198.51.100.12 app=shop.example.com method=GET uri=/products/101 status=200 bytes=4820 user_agent="Mozilla/5.0"',
+            '2026-12-08 10:00:01+09:00 webfront-k-01 waf_audit: admin=sec_admin action=UPDATE target=policy/default status=SUCCESS msg="Signature policy changed to BLOCK"',
         )),
     ParserDef(
         id="generic-kv", name="기타 key=value 장비", vendor="", device_type="",

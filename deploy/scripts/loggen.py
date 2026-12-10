@@ -8,10 +8,10 @@
 
 장비(수집 장비 화면에 site=sim 으로 등록):
   pan 127.0.10.11 PAN-OS CSV        fgt 127.0.10.12 FortiGate kv      cp  127.0.10.13 Check Point Log Exporter
-  srx 127.0.10.14 Junos sd-syslog   tg  127.0.10.15 TrusGuard(가정)   wf  127.0.10.16 WEBFRONT-K(가정)
+  srx 127.0.10.14 Junos sd-syslog   tg  127.0.10.15 TrusGuard(가정)   wf  127.0.10.16 WEBFRONT-K(운영 샘플 형식)
   lnx 127.0.10.17 Linux syslog      win 127.0.10.18 Windows NXLog JSON
 주소: 내부 10.10.0.0/16, 외부는 문서용 대역(RFC 5737 198.51.100.0/24, 203.0.113.0/24)만 사용.
-TrusGuard / WEBFRONT-K 형식은 공식 문서를 확보하지 못해 '가정한 key=value' 형식이다.
+TrusGuard 형식은 공식 문서를 확보하지 못해 '가정한 key=value' 형식, WEBFRONT-K 는 운영 장비 샘플(2026-12-10) 형식이다.
 """
 import argparse, datetime, json, random, socket, time
 
@@ -219,25 +219,49 @@ def tg_ips(dt):
 
 
 # ───────── PIOLINK WEBFRONT-K (가정 형식) ─────────
-WEB_ATTACKS = [("SQL Injection", "/login.php?id=1%27%20or%201=1--", "high"),
-               ("Cross Site Scripting", "/search?q=%3Cscript%3Ealert(1)%3C/script%3E", "medium"),
-               ("Directory Traversal", "/download?file=../../../../etc/passwd", "high"),
-               ("Web Shell Upload", "/upload/shell.jsp", "critical")]
+# 운영 장비 샘플 형식 (2026-12-10 제공): "<시각+09:00> <호스트> waf_sec|waf_access|waf_audit: key=value" — syslog PRI 없음
+#   (sig_id·sig_name 목록은 임의 값 — 실제 시그니처 번호 체계는 피오링크 매뉴얼 확인 필요)
+WEB_ATTACKS = [("SQL Injection Attempt", "/login?id=1%27%20or%201=1--", "HIGH", 100201),
+               ("Cross Site Scripting", "/search?q=%3Cscript%3Ealert(1)%3C/script%3E", "MEDIUM", 100305),
+               ("Directory Traversal", "/download?file=../../../../etc/passwd", "HIGH", 100412),
+               ("Web Shell Upload", "/upload/shell.jsp", "CRITICAL", 100520),
+               ("Command Injection", "/cgi-bin/ping?host=127.0.0.1;cat%20/etc/passwd", "CRITICAL", 100233),
+               ("Scanner Detection", "/.env", "LOW", 100901)]
+WAF_APPS = ["shop.example.com", "www.example.com", "api.example.com"]
+WAF_SERVERS = {"shop.example.com": "10.10.100.20", "www.example.com": "10.10.100.10", "api.example.com": "10.10.100.30"}
+WAF_UA = ["Mozilla/5.0", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "curl/8.5.0", "python-requests/2.31", "sqlmap/1.8"]
+
+
+def wf_head(dt, typ):
+    return f"{dt:%Y-%m-%d %H:%M:%S}+09:00 webfront-k-01 {typ}:"
 
 
 def wf_access(dt):
-    src = random.choice(EXTERNAL)
-    path = random.choice(["/", "/index.html", "/products", "/api/v1/items", "/login"])
-    return (f'<134>{bsd(dt)} WEBFRONT-K webfront: log_type=access app_name=www action=allow client_ip={src} '
-            f'client_port={rport()} server_ip=10.10.100.10 server_port=443 method=GET host=www.corp.local url="{path}" status=200')
+    app = random.choice(WAF_APPS)
+    method, uri = random.choice([("GET", "/"), ("GET", f"/products/{random.randint(100, 199)}"), ("GET", "/cart"),
+                                 ("POST", "/login"), ("GET", "/api/v1/items"), ("GET", "/static/app.js")])
+    status = random.choices([200, 302, 304, 404, 500], [80, 6, 6, 6, 2])[0]
+    return (f'{wf_head(dt, "waf_access")} src_ip={random.choice(EXTERNAL)} app={app} method={method} uri={uri} '
+            f'status={status} bytes={random.randint(200, 60000) if status != 304 else 0} user_agent="{random.choice(WAF_UA[:3])}"')
 
 
 def wf_detect(dt, src=None, att_idx=None):
-    att, url, sev = WEB_ATTACKS[att_idx] if att_idx is not None else random.choice(WEB_ATTACKS)
-    src = src or random.choice(EXTERNAL)
-    return (f'<132>{bsd(dt)} WEBFRONT-K webfront: log_type=detect app_name=www rule_name="{att}" severity={sev} action=block '
-            f'client_ip={src} client_port={rport()} server_ip=10.10.100.10 server_port=443 method=GET host=www.corp.local '
-            f'url="{url}" status=403 attack_name="{att}"')
+    att, uri, sev, sid = WEB_ATTACKS[att_idx] if att_idx is not None else random.choice(WEB_ATTACKS)
+    app = random.choice(WAF_APPS)
+    action = "BLOCK" if sev != "LOW" else random.choice(["BLOCK", "DETECT"])
+    return (f'{wf_head(dt, "waf_sec")} action={action} app={app} src_ip={src or random.choice(EXTERNAL)} src_port={rport()} '
+            f'dst_ip={WAF_SERVERS[app]} dst_port=443 method={"POST" if "login" in uri or "upload" in uri else "GET"} '
+            f'uri={uri} sig_id={sid} sig_name="{att}" severity={sev}')
+
+
+def wf_audit(dt):
+    admin, action, target, msg = random.choice([
+        ("sec_admin", "UPDATE", "policy/default", "Signature policy changed to BLOCK"),
+        ("sec_admin", "LOGIN", "system/admin", "Administrator login"),
+        ("web_ops", "CREATE", "app/api.example.com", "Application added"),
+        ("sec_admin", "UPDATE", "signature/100901", "Signature action changed to DETECT")])
+    status = "SUCCESS" if random.random() < 0.9 else "FAIL"
+    return f'{wf_head(dt, "waf_audit")} admin={admin} action={action} target={target} status={status} msg="{msg}"'
 
 
 # ───────── Linux ─────────
@@ -285,7 +309,7 @@ NORMAL = {"pan": lambda d: pan_threat(d) if random.random() < 0.12 else pan_traf
           "cp": lambda d: cp_threat(d) if random.random() < 0.10 else cp_fw(d),
           "srx": lambda d: srx_flow(d),
           "tg": lambda d: tg_ips(d) if random.random() < 0.10 else tg_fw(d),
-          "wf": lambda d: wf_detect(d) if random.random() < 0.20 else wf_access(d),
+          "wf": lambda d: (lambda r: wf_detect(d) if r < 0.20 else wf_audit(d) if r < 0.24 else wf_access(d))(random.random()),
           "lnx": lnx_normal, "win": win_normal}
 
 
