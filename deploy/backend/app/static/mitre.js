@@ -7,6 +7,18 @@ const SEV_KO = { critical: '심각', high: '높음', medium: '중간', low: '낮
 const ST_KO = { open: '미처리', acknowledged: '확인', closed: '종결', false_positive: '오탐' };
 
 function sevBadge(s) { return h('span', { class: `sev sev-${s || 'low'}` }, SEV_KO[s] || s || '-'); }
+// MITRE Detection Strategy(DET####) 링크 — SOC 자체 룰 번호(DET-0xx)와는 무관한 MITRE 공식 ID
+function stratLink(st) {
+  return h('a', { href: st.url, target: '_blank', rel: 'noopener', class: 'tid strat', title: `MITRE Detection Strategy\n${st.name}` }, st.id);
+}
+function stratsOf(techs) {
+  const m = MT.matrix?.detection_strategies || {}, seen = new Set(), out = [];
+  for (const t of techs) for (const st of (m[t] || [])) if (!seen.has(st.id)) { seen.add(st.id); out.push(st); }
+  return out;
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); toast('복사했습니다'); } catch { toast('복사 실패 — 직접 선택해 복사하세요', 4000); }
+}
 function techLink(id) {
   return h('a', { href: `https://attack.mitre.org/techniques/${id.replace('.', '/')}/`, target: '_blank', rel: 'noopener',
     class: 'tid', title: 'attack.mitre.org' }, id);
@@ -112,6 +124,9 @@ async function showTechnique(id) {
         h('td', {}, r.enabled ? (r.data_ready ? h('span', { class: 'chip ok' }, '활성') : h('span', { class: 'chip warn' }, '데이터 대기'))
           : h('span', { class: 'chip' }, '비활성')),
         h('td', { class: 'hint' }, r.data_note || ''))))) : h('p', { class: 'hint' }, '이 기법을 탐지하는 룰이 없습니다 (커버리지 공백).'),
+      h('h4', {}, `MITRE 탐지 전략 (${(d.detection_strategies || []).length})`),
+      (d.detection_strategies || []).length ? h('ul', { class: 'mt-subs' }, d.detection_strategies.map(st => h('li', {}, stratLink(st), ' ', st.name)))
+        : h('p', { class: 'hint' }, '공식 Detection Strategy 없음'),
       h('p', {}, `기간 내 경보 ${d.alerts}건`),
       (d.subtechniques || []).length ? [h('h4', {}, `하위 기법 (${d.subtechniques.length})`),
         h('ul', { class: 'mt-subs' }, d.subtechniques.map(s => h('li', { class: covSubs.has(s.id) ? 'cov' : '' },
@@ -133,6 +148,7 @@ function renderDetRules() {
       h('td', {}, sevBadge(r.severity)),
       h('td', { class: 'mono' }, tacs.join(' ')),
       h('td', {}, techs.map(t => [techLink(t), ' '])),
+      h('td', {}, stratsOf(techs).map(st => [stratLink(st), ' '])),
       h('td', {}, m.engine || r.type, h('div', { class: 'hint' }, r.type)),
       h('td', {}, m.data_ready === false ? h('span', { class: 'chip warn', title: m.data_note || '' }, '데이터 대기')
         : h('span', { class: 'chip ok', title: m.data_note || '' }, m.status || 'test'),
@@ -142,6 +158,7 @@ function renderDetRules() {
         st.last_status === 'error' ? h('div', { class: 'err' }, st.last_error || '') :
           h('div', {}, `매치 ${st.last_match_count ?? 0} / 경보 ${st.last_alert_count ?? 0}`)),
       h('td', {},
+        h('button', { class: 'btn small', onclick: () => showRuleSearch(r) }, '검색문'),
         h('button', { class: 'btn small', onclick: () => testRule(r) }, '시험'),
         h('button', { class: 'btn small', onclick: () => runRule(r) }, '실행'),
         m.builtin_library ? h('button', { class: 'btn small ghost', title: '내장 정의로 복원', onclick: () => resetRule(r) }, '복원') : ''));
@@ -149,10 +166,39 @@ function renderDetRules() {
   $('#mtBody').replaceChildren(
     h('p', { class: 'hint' }, '설계서 11.5 탐지 시나리오(DET-001~025)를 상관분석 엔진에 등록했습니다. 임계치는 초기값([가정])이며 2주 기준선 측정 후 조정합니다. ',
       '데이터 대기 룰은 필요한 로그(GeoIP·TI·DNS·VPN 등) 수집 후 활성화하세요.'),
+    h('p', { class: 'hint note-id' }, h('b', {}, 'ID 구분: '), 'DET-0xx 는 SOC 자체 탐지 룰 번호이고, ', h('b', {}, 'MITRE 탐지 전략'),
+      ' 열의 DET#### 는 MITRE ATT&CK 공식 Detection Strategy ID 입니다 (번호가 비슷해도 서로 무관 — 예: DET-021 신규 계정 생성 ↔ DET0447·DET0003, MITRE DET0021 은 T1489 Service Stop). ',
+      MT.matrix?.detection_strategies_note || ''),
     h('div', { class: 'tbl-wrap' }, h('table', { class: 'det-tbl' },
-      h('thead', {}, h('tr', {}, ['ID', '이름 / 설명', '위험도', '전술', '기법', '엔진', '상태', '사용', '최근 실행', ''].map(t => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ['SOC 룰 ID', '이름 / 설명', '위험도', '전술', '기법', 'MITRE 탐지 전략', '엔진', '상태', '사용', '최근 실행', ''].map(t => h('th', {}, t)))),
       h('tbody', {}, rows))),
     h('div', { id: 'mtTest' }));
+}
+
+async function showRuleSearch(r) {
+  const box = $('#mtTest');
+  box.replaceChildren(h('p', { class: 'hint' }, `${r.meta?.code || r.name} 검색문 불러오는 중…`));
+  try {
+    const q = await api(`/correlation/rules/${r.id}/search`);
+    const strat = q.detection_strategies || [];
+    box.replaceChildren(h('div', { class: 'card rule-search' },
+      h('div', { class: 'dev-head' }, h('h4', {}, `${r.meta?.code || ''} ${r.name} — 검색문`),
+        h('button', { class: 'icon-btn', onclick: () => box.replaceChildren() }, '×')),
+      h('table', { class: 'mini' }, h('tbody', {},
+        h('tr', {}, h('th', {}, '대상 인덱스'), h('td', { class: 'mono' }, q.index)),
+        h('tr', {}, h('th', {}, '집계 기준'), h('td', { class: 'mono' }, (q.group_by || []).join(' + ') || '-')),
+        h('tr', {}, h('th', {}, '실행 주기'), h('td', {}, `${r.interval_seconds}초마다 · 판정 구간 ${r.window_minutes}분 · 같은 키 재경보 억제 ${r.suppress_minutes}분`)),
+        h('tr', {}, h('th', {}, 'MITRE 기법 → 탐지 전략'), h('td', {}, strat.length ? strat.map(x => h('div', {}, techLink(x.technique), ' → ',
+          x.strategies.length ? x.strategies.map(st => [stratLink(st), ' ', h('span', { class: 'hint' }, st.name), ' ']) : h('span', { class: 'hint' }, '공식 전략 없음'))) : '-')))),
+      q.note ? h('p', { class: 'hint' }, q.note) : '',
+      (q.searches || []).map(s => h('div', { class: 'rs-step' },
+        h('div', { class: 'rs-head' }, h('b', {}, s.label), h('span', { class: 'spacer' }),
+          h('button', { class: 'btn small', onclick: () => copyText(s.devtools) }, 'Dev Tools 형식 복사')),
+        s.query_string ? h('div', {}, h('span', { class: 'hint' }, '조건 (query_string): '), h('code', { class: 'mono' }, s.query_string)) : '',
+        h('pre', { class: 'codebox' }, s.devtools))),
+      h('p', { class: 'hint' }, '시간 범위는 상대 표현(now-N분)입니다. OpenSearch Dashboards › Dev Tools 에 붙여 넣으면 그대로 실행됩니다 (근거 이벤트 수집용 top_hits 는 생략).')));
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) { box.replaceChildren(h('p', { class: 'err' }, e.message)); }
 }
 
 async function toggleRule(r, on) {

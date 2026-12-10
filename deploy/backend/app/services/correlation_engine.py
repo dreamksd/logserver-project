@@ -13,6 +13,7 @@ threat(MITRE ATT&CK) 이 지정된 룰은 경보에 ECS threat.* 필드를 기�
 suppress_minutes 동안 같은 룰·키 조합은 중복 알림하지 않습니다.
 """
 import asyncio
+import json
 import logging
 import time
 import uuid
@@ -52,6 +53,49 @@ def evaluate(rule: RuleIn, now: datetime | None = None, lookback_minutes: int | 
         return builtin_rules.evaluate(rule, now, lookback_minutes or rule.window_minutes)
     lb = lookback_minutes or (rule.sequence.within_minutes + max(1, rule.interval_seconds // 60))
     return _eval_sequence(rule, now, lb)
+
+
+def search_preview(rule: RuleIn) -> dict[str, Any]:
+    """룰이 실제로 실행하는 OpenSearch 검색문 (_eval_threshold/_eval_sequence 와 같은 build_query·group_agg 사용).
+    시간 범위는 상대 표현(now-Nm), 근거 이벤트 수집용 top_hits 는 생략. UI '검색문' · OSD Dev Tools 붙여넣기용."""
+    out: dict[str, Any] = {"type": rule.type, "index": rule.index, "time_field": rule.time_field,
+                           "group_by": rule.group_by, "searches": [], "note": None}
+    tf = rule.time_field
+    if rule.type == "threshold" and rule.threshold:
+        spec, w = rule.threshold, rule.window_minutes
+        agg = group_agg(rule.group_by, GROUP_SIZE, 1 if (spec.distinct_field or spec.sum_field) else spec.count)
+        agg["aggs"] = {"first": {"min": {"field": tf}}, "last": {"max": {"field": tf}}}
+        if spec.distinct_field:
+            agg["aggs"]["distinct"] = {"cardinality": {"field": spec.distinct_field}}
+        if spec.sum_field:
+            agg["aggs"]["total"] = {"sum": {"field": spec.sum_field}}
+        cond = (f"고유 {spec.distinct_field} {spec.count}개 이상" if spec.distinct_field else
+                f"{spec.sum_field} 합계 {spec.count} 이상" if spec.sum_field else f"{spec.count}건 이상")
+        out["searches"].append({
+            "label": f"최근 {w}분 · {' + '.join(rule.group_by)} 별 {cond} → 경보", "index": rule.index,
+            "query_string": spec.query, "dsl": spec.dsl,
+            "body": {"size": 0, "query": build_query(spec.query, spec.filters, tf, f"now-{w}m", "now", spec.dsl),
+                     "aggs": {"g": agg}}})
+    elif rule.type == "sequence" and rule.sequence:
+        spec = rule.sequence
+        lb = spec.within_minutes + max(1, rule.interval_seconds // 60)
+        for i, st in enumerate(spec.steps):
+            agg = group_agg(rule.group_by, GROUP_SIZE)
+            agg["aggs"] = {"hits": {"top_hits": {"size": SEQ_HITS_PER_KEY, "_source": False, "sort": [{tf: "asc"}],
+                                                 "docvalue_fields": [{"field": tf, "format": "epoch_millis"}]}}}
+            out["searches"].append({
+                "label": f"{i + 1}단계 {st.name}" + (f" (최소 {st.min_count}건)" if i == 0 and st.min_count > 1 else ""),
+                "index": st.index or rule.index, "query_string": st.query, "dsl": st.dsl,
+                "body": {"size": 0, "query": build_query(st.query, st.filters, tf, f"now-{lb}m", "now", st.dsl),
+                         "aggs": {"g": agg}}})
+        out["note"] = (f"모든 단계가 같은 {' + '.join(rule.group_by)} 에서 {spec.within_minutes}분 안에 순서대로 발생하면 경보 "
+                       f"(단계별 결과를 엔진이 시간순으로 대조)")
+    elif rule.builtin:
+        out["note"] = (f"내장 로직 '{rule.builtin.name}' — 단일 검색문이 아니라 엔진 코드(services/builtin_rules.py)가 "
+                       f"여러 집계를 조합해 판정. 매개변수: {json.dumps(rule.builtin.params, ensure_ascii=False)}")
+    for s in out["searches"]:
+        s["devtools"] = f"GET {s['index']}/_search\n" + json.dumps(s["body"], ensure_ascii=False, indent=2)
+    return out
 
 
 def _eval_threshold(rule: RuleIn, now: datetime, window: int) -> list[Match]:

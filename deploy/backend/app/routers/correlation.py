@@ -12,6 +12,7 @@ from ..os_client import get_client, utcnow_iso
 from ..security import require_admin
 from ..services import correlation_engine as ce
 from ..services import detection_library as dl
+from ..services import mitre
 from ..services.asset_db import safe
 
 router = APIRouter(prefix="/correlation", tags=["correlation"], dependencies=[Depends(require_admin)])
@@ -121,6 +122,13 @@ def test_unsaved(body: RuleIn, lookback_minutes: int | None = Query(None, ge=1, 
 @router.post("/rules/{rule_id}/test", response_model=RuleTestResult, summary="저장된 룰 시험 실행 (알림 미생성)")
 def test_saved(rule_id: str, lookback_minutes: int | None = Query(None, ge=1, le=10080)):
     return _test(_get(rule_id), lookback_minutes)
+
+
+@router.get("/rules/{rule_id}/search", summary="룰이 실행하는 OpenSearch 검색문 (Dev Tools 형식) + MITRE 탐지 전략")
+def rule_search(rule_id: str):
+    r = _get(rule_id)
+    techs = [t.id for t in (r.threat.techniques if r.threat else [])]
+    return ce.search_preview(r) | {"detection_strategies": mitre.strategies_for(techs)}
 
 
 @router.post("/rules/{rule_id}/run", summary="즉시 실행 (알림 생성)")

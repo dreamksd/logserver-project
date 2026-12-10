@@ -48,6 +48,17 @@ def technique(tid: str) -> dict | None:
     return {"id": tid, **parent}
 
 
+def strategies(tid: str) -> list[dict]:
+    """기법의 MITRE Detection Strategy(DET####) — 공식 STIX detects 관계 (scripts/mitre-detstrat.py 로 생성).
+    SOC 자체 룰 번호(DET-0xx)와는 무관한 별도 ID 체계."""
+    return data().get("detection_strategies", {}).get(normalize(tid), [])
+
+
+def strategies_for(tids: list[str]) -> list[dict]:
+    """여러 기법의 전략을 기법별로 묶어 반환 [{technique, strategies:[...]}]."""
+    return [{"technique": normalize(t), "strategies": strategies(t)} for t in tids]
+
+
 def tactic(taid: str) -> dict | None:
     return _tactic_by("id").get(taid)
 
@@ -130,6 +141,8 @@ def matrix(rules: list[dict], alert_counts: dict[str, int]) -> dict:
                         "alerts": sum(c["alerts"] for c in cells), "techniques": cells})
     return {"name": d["name"], "version": d["version"], "modified": d["modified"], "source": d["source"],
             "note_ko": d["note_ko"], "tactics": tactics,
+            "detection_strategies": {t: strategies(t) for t in sorted({x for r in rules for x in r.get("techniques", [])})},
+            "detection_strategies_note": d.get("detection_strategies_note"),
             "summary": {"techniques": len(d["techniques"]), "covered": len({k for k in cover if "." not in k}),
                         "rules": len(rules), "alerts": sum(alert_counts.values())}}
 
@@ -142,7 +155,7 @@ def technique_detail(tid: str, rules: list[dict], alert_counts: dict[str, int]) 
     rel = [r for r in rules if any(normalize(x) == n or normalize(x).split(".")[0] == n for x in r.get("techniques", []))]
     tac = [tactic_short(s) for s in info.get("tactics", [])]
     return info | {"tactics_detail": [t for t in tac if t], "rules": rel, "alerts": alert_counts.get(n, 0),
-                   "version": data()["version"]}
+                   "detection_strategies": strategies(n), "version": data()["version"]}
 
 
 def tactic_short(short: str) -> dict | None:

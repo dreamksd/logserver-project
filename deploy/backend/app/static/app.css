@@ -290,3 +290,11 @@ pre.daily { white-space: pre-wrap; font-size: 13px; }
 .login-sec { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
 .login-sec input { width: 100%; }
 .warn-card { border-left: 4px solid #F5A700; margin-top: 8px; }
+/* 탐지 룰 검색문 · MITRE 탐지 전략 */
+a.tid.strat { background: color-mix(in srgb, var(--ok) 12%, transparent); border-radius: 4px; padding: 0 4px; }
+.note-id { border-left: 3px solid var(--accent); padding-left: 8px; }
+.rule-search { margin-top: 10px; }
+.rule-search .rs-step { margin-top: 10px; }
+.rule-search .rs-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+pre.codebox { max-height: 360px; overflow: auto; background: color-mix(in srgb, var(--text) 5%, var(--panel)); border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45; white-space: pre; }
