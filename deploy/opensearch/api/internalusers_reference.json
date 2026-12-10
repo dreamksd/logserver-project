@@ -1,0 +1,29 @@
+{
+ "vector_writer": {
+  "backend_roles": [],
+  "attributes": {},
+  "description": "Vector syslog writer"
+ },
+ "telegraf_writer": {
+  "backend_roles": [],
+  "attributes": {},
+  "description": "Telegraf metrics writer"
+ },
+ "admin": {
+  "backend_roles": [
+   "admin"
+  ],
+  "attributes": {},
+  "description": "SIEM admin"
+ },
+ "kibanaserver": {
+  "backend_roles": [],
+  "attributes": {},
+  "description": "Dashboards server"
+ },
+ "logplatform_api": {
+  "backend_roles": [],
+  "attributes": {},
+  "description": "log-platform FastAPI"
+ }
+}

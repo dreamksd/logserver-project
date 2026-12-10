@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>상관 검색</title>
+<link rel="stylesheet" href="app.css?v=20261210b">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">상관 검색 <span class="sub">OpenSearch Log Correlation</span></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" data-tab="dash">대시보드</button>
+    <button class="tab active" data-tab="corr">상관검색</button>
+    <button class="tab" data-tab="pivot">피벗 검색</button>
+    <button class="tab" data-tab="dev">수집 장비</button>
+    <button class="tab" data-tab="det">탐지 · MITRE</button>
+    <button class="tab" data-tab="inc">사고 대응</button>
+    <button class="tab" data-tab="adm">관리</button>
+  </nav>
+  <div class="top-right">
+    <label class="time">
+      <span>기간</span>
+      <select id="timePreset">
+        <option value="now-15m">최근 15분</option>
+        <option value="now-1h">최근 1시간</option>
+        <option value="now-6h">최근 6시간</option>
+        <option value="now-24h" selected>최근 24시간</option>
+        <option value="now-7d">최근 7일</option>
+        <option value="now-30d">최근 30일</option>
+        <option value="custom">직접 지정…</option>
+      </select>
+    </label>
+    <span id="customTime" class="custom-time" hidden>
+      <input type="datetime-local" id="timeFrom"> ~ <input type="datetime-local" id="timeTo">
+    </span>
+    <button id="keyBtn" class="btn ghost" title="API 키 설정">🔑 <span id="keyState">키 없음</span></button>
+  </div>
+</header>
+
+<main>
+  <!-- ───────────── 상관검색 ───────────── -->
+  <section id="tab-corr" class="tabpanel">
+    <div class="toolbar">
+      <label>템플릿
+        <select id="templateSel"><option value="">— 선택 —</option></select>
+      </label>
+      <label>저장된 검색
+        <select id="savedSel"><option value="">— 선택 —</option></select>
+      </label>
+      <button id="saveBtn" class="btn">저장</button>
+      <button id="deleteSavedBtn" class="btn ghost" disabled>삭제</button>
+      <span class="spacer"></span>
+      <button id="addQueryBtn" class="btn ghost">＋ 쿼리 추가</button>
+    </div>
+
+    <div id="queries" class="queries"></div>
+
+    <div class="options card">
+      <label>판정 방식
+        <select id="mode">
+          <option value="all">모두 일치 (AND)</option>
+          <option value="any">N개 이상 일치</option>
+          <option value="sequence">순서 패턴 (1→2→3)</option>
+        </select>
+      </label>
+      <label id="minMatchWrap" hidden>최소 일치 쿼리 수 <input id="minMatch" type="number" min="1" max="6" value="2"></label>
+      <label>시간창(분) <input id="windowMin" type="number" min="1" placeholder="제한 없음"></label>
+      <label class="chk"><input id="normLower" type="checkbox"> 대소문자 무시</label>
+      <label>최대 키 <input id="maxKeys" type="number" min="10" max="10000" value="2000"></label>
+      <span class="spacer"></span>
+      <button id="toRuleBtn" class="btn ghost" hidden title="순서 패턴을 상관분석 룰(자동 탐지)로 등록">룰로 등록</button>
+      <button id="runBtn" class="btn primary">상관검색 실행</button>
+    </div>
+    <p class="hint" id="modeHint"></p>
+
+    <div id="corrResult"></div>
+    <div id="timeline"></div>
+  </section>
+
+  <!-- ───────────── 대시보드 ───────────── -->
+  <section id="tab-dash" class="tabpanel" hidden>
+    <div class="toolbar">
+      <label>대시보드 <select id="dashSel"><option value="">— 선택 —</option></select></label>
+      <button id="dashRefresh" class="btn">새로고침</button>
+      <span id="dashMeta" class="hint"></span>
+      <span class="spacer"></span>
+      <a class="btn ghost" href="/soc-docs#/dashboards" target="_blank" rel="noopener">위젯 정의 API</a>
+    </div>
+    <div id="osdLinks" class="card osd-links"></div>
+    <div id="osdView" class="card osd-view" hidden>
+      <div class="osd-view-bar">
+        <b id="osdTitle"></b>
+        <span class="hint">OpenSearch Dashboards 화면을 SOC 안에서 표시 · 기간은 상단 '기간' 값 적용 · OSD 로그인 세션 필요</span>
+        <span class="spacer"></span>
+        <button id="osdReload" class="btn small">새로고침</button>
+        <a id="osdNewWin" class="btn small ghost" target="_blank" rel="noopener">새 창으로 열기</a>
+        <button id="osdClose" class="btn small">닫기 (SOC 위젯)</button>
+      </div>
+      <iframe id="osdFrame" title="OpenSearch Dashboards" referrerpolicy="same-origin"></iframe>
+    </div>
+    <div id="dashGrid" class="dgrid"></div>
+  </section>
+
+  <!-- ───────────── 수집 장비 ───────────── -->
+  <section id="tab-dev" class="tabpanel" hidden>
+    <div class="toolbar">
+      <input id="devSearch" type="search" placeholder="이름·IP·벤더·사이트 검색">
+      <button id="devAdd" class="btn primary">＋ 장비 등록</button>
+      <button id="devReload" class="btn ghost">새로고침</button>
+      <button id="devLibBtn" class="btn ghost" title="내장 파서 목록 · 검증 상태 · VRL 코드">파서 라이브러리</button>
+      <span class="spacer"></span>
+      <span id="devSvc" class="chips" title="수집기 서비스 상태"></span>
+    </div>
+    <div id="devLib" class="card dev-lib" hidden></div>
+    <div id="devList"></div>
+    <div id="devEditor" class="card dev-editor" hidden>
+      <div class="dev-head"><h2 id="devEditorTitle">새 장비 등록</h2><button id="devClose" class="icon-btn" title="닫기">×</button></div>
+      <div id="devForm"></div>
+    </div>
+    <datalist id="vendorList"><option value="paloalto"><option value="fortinet"><option value="checkpoint"><option value="juniper"><option value="ahnlab"><option value="piolink"><option value="cisco"><option value="linux"><option value="microsoft"></datalist>
+    <datalist id="typeList"><option value="firewall"><option value="router"><option value="switch"><option value="server"><option value="windows"><option value="waf"><option value="ips"><option value="vpn"></datalist>
+  </section>
+
+  <!-- ───────────── 탐지 · MITRE ATT&CK ───────────── -->
+  <section id="tab-det" class="tabpanel" hidden>
+    <div class="toolbar">
+      <span id="mtViews" class="btn-group">
+        <button class="btn primary" data-v="matrix">ATT&amp;CK 매트릭스</button>
+        <button class="btn" data-v="rules">탐지 룰</button>
+        <button class="btn" data-v="alerts">경보</button>
+      </span>
+      <span id="mtMatrixOpts">
+        <input id="mtSearch" type="search" placeholder="기법 ID·이름 검색 (예: T1110, Brute)">
+        <label class="chk"><input id="mtOnlyCov" type="checkbox"> 탐지 룰 있는 기법만</label>
+      </span>
+      <button id="mtReload" class="btn ghost">새로고침</button>
+      <span class="spacer"></span>
+      <span id="mtSummary" class="chips"></span>
+    </div>
+    <div class="mt-layout">
+      <div id="mtBody"></div>
+      <aside id="mtDetail" class="card mt-detail" hidden></aside>
+    </div>
+  </section>
+
+  <!-- ───────────── 사고 대응 (설계서 14장) ───────────── -->
+  <section id="tab-inc" class="tabpanel" hidden>
+    <div class="toolbar">
+      <span id="incViews" class="btn-group">
+        <button class="btn primary" data-v="list">사고(티켓)</button>
+        <button class="btn" data-v="analysts">담당자</button>
+        <button class="btn" data-v="channels">알림 채널</button>
+        <button class="btn" data-v="sup">억제 규칙</button>
+        <button class="btn" data-v="report">일일 보고</button>
+      </span>
+      <button id="incReload" class="btn ghost">새로고침</button>
+      <span class="spacer"></span>
+      <label title="이력에 기록될 작업자 (RBAC 적용 전 임시)">작업자 <select id="incActor"></select></label>
+    </div>
+    <div class="mt-layout">
+      <div id="incBody"></div>
+      <aside id="incDetail" class="card mt-detail inc-detail" hidden></aside>
+    </div>
+  </section>
+
+  <!-- ───────────── 피벗 ───────────── -->
+  <section id="tab-pivot" class="tabpanel" hidden>
+    <div class="card pivot-bar">
+      <input id="pivotValue" type="search" placeholder="예) source.ip=198.51.100.90 AND dest.port=443 AND action=deny   ·   값만 입력하면 모든 필드 검색">
+      <input id="pivotIndex" type="text" value="logs-*,metrics-*,alerts-*" title="대상 인덱스">
+      <button id="pivotBtn" class="btn primary">피벗</button>
+    </div>
+    <details class="hint pivot-help"><summary>검색식 문법 — <span class="mono">AND</span> · <span class="mono">OR</span> · <span class="mono">NOTAND</span> · <span class="mono">NOTOR</span> (결과의 JSON 값을 클릭하면 그 값으로 다시 피벗)</summary>
+      <table class="mini">
+        <tr><td class="mono">필드=값</td><td>필드 값 일치 (keyword 는 대소문자 무시) · <span class="mono">필드!=값</span> 제외 · <span class="mono">&gt; &gt;= &lt; &lt;=</span> 범위</td></tr>
+        <tr><td class="mono">필드=*</td><td>필드가 있는 로그 (<span class="mono">필드!=*</span> 필드가 없는 로그) · <span class="mono">user=adm*</span> 와일드카드 · IP 대역은 <span class="mono">source.ip=10.0.0.0/8</span></td></tr>
+        <tr><td class="mono">값</td><td>필드 지정 없이 모든 필드에서 검색 · 공백·특수문자가 있으면 <span class="mono">"따옴표"</span></td></tr>
+        <tr><td class="mono">인덱스</td><td><span class="mono">index=fw-ahnlab-2026.12.09</span> · <span class="mono">index=fw-*</span> — 실제 인덱스 이름은 <span class="mono">index=</span> 없이 써도 인덱스 조건으로 해석 (문서 내용으로 찾으려면 "따옴표")</td></tr>
+        <tr><td class="mono">A AND B</td><td>A 와 B 모두 만족 (연산자를 생략해도 AND)</td></tr>
+        <tr><td class="mono">A OR B</td><td>A 또는 B 중 하나 이상</td></tr>
+        <tr><td class="mono">A NOTAND B</td><td>A 만족하면서 B 는 제외 (= A AND NOT B)</td></tr>
+        <tr><td class="mono">A NOTOR B</td><td>A 만족 또는 B 아님 (= A OR NOT B)</td></tr>
+        <tr><td class="mono">( )</td><td>AND·NOTAND 가 OR·NOTOR 보다 먼저 계산 — 순서를 바꾸려면 괄호</td></tr>
+        <tr><td>별칭</td><td class="mono">src.*→source.* · dst.*, dest.*→destination.* · action→siem.action · user→user.name · host→host.name · index→_index</td></tr>
+      </table>
+      예) <span class="mono">source.ip=* AND index=siem-alerts-2026.12</span> · <span class="mono">action=deny NOTAND dest.port=443</span> · <span class="mono">(user=root OR user=admin) AND "Failed password"</span>
+    </details>
+    <div id="pivotResult"></div>
+  </section>
+  <!-- ───────────── 관리 (⑤ RBAC·감사) ───────────── -->
+  <section id="tab-adm" class="tabpanel" hidden>
+    <div class="toolbar">
+      <span id="admViews" class="seg">
+        <button class="btn small" data-v="users">사용자</button>
+        <button class="btn small" data-v="keys">API Key</button>
+        <button class="btn small" data-v="roles">역할·권한</button>
+        <button class="btn small" data-v="audit">감사 로그</button>
+        <button class="btn small" data-v="logins">접속 이력</button>
+        <button class="btn small" data-v="review">권한 재검토</button>
+        <button class="btn small" data-v="me">내 계정</button>
+      </span>
+      <span class="spacer"></span><span class="hint">설계서 15.2·15.5~15.7 — 변경 작업은 모두 감사 로그에 기록됩니다.</span>
+    </div>
+    <div id="admBody"></div>
+  </section>
+</main>
+
+<dialog id="keyDlg">
+  <form method="dialog" class="login-form">
+    <h3>로그인</h3>
+    <div id="loginWho" class="hint"></div>
+    <div class="login-sec">
+      <b>계정 로그인</b> <span class="hint">SOC 포털 계정 (local / LDAP) → JWT, 30분 만료·자동 갱신(최대 8시간)</span>
+      <input id="loginUser" autocomplete="username" placeholder="아이디">
+      <input id="loginPw" type="password" autocomplete="current-password" placeholder="비밀번호">
+      <button id="loginBtn" type="button" class="btn primary">로그인</button>
+    </div>
+    <details class="login-sec">
+      <summary>API 키로 접속 (시스템·비상용)</summary>
+      <p class="hint">발급된 API Key(scope 제한) 또는 서버 <code>ADMIN_API_KEYS</code>. 키 접속 시 이력의 작업자는 '키 이름'으로 기록됩니다.</p>
+      <input id="keyInput" type="password" autocomplete="off" placeholder="X-API-Key">
+      <button id="keySave" type="button" class="btn">API 키 저장</button>
+    </details>
+    <menu><button id="logoutBtn" type="button" class="btn ghost">로그아웃</button><button value="cancel" class="btn ghost">닫기</button></menu>
+  </form>
+</dialog>
+<div id="toast" class="toast" hidden></div>
+<script src="app.js?v=20261210b"></script>
+<script src="devices.js"></script>
+<script src="mitre.js?v=20261210b"></script>
+<script src="incidents.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

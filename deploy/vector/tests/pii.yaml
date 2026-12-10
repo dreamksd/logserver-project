@@ -1,0 +1,31 @@
+tests:
+  - name: pii_mask_patterns
+    inputs:
+      - insert_at: pii_mask
+        type: log
+        log_fields:
+          message: "user rrn=900101-1234567 card 4111-1111-1111-1111 tel 010-1234-5678 GET /login?user=a&password=Secr3t!&token=abc123 seq=7012345678901234567"
+          event.original: "card 4111111111111111 ok"
+          url.query: "id=1&pwd=hunter2"
+    outputs:
+      - extract_from: pii_mask
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.message, "user rrn=******-******* card ****-****-****-**** tel 010-****-**** GET /login?user=a&password=***&token=*** seq=7012345678901234567")
+              assert_eq!(.event.original, "card ****-****-****-**** ok")
+              assert_eq!(.url.query, "id=1&pwd=***")
+              assert!(includes(array!(.siem.pii_masked), "message"))
+  - name: pii_mask_no_change
+    inputs:
+      - insert_at: pii_mask
+        type: log
+        log_fields:
+          message: "deny src=192.0.2.10 dst=198.51.100.5 port 443 session 12345678"
+    outputs:
+      - extract_from: pii_mask
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.message, "deny src=192.0.2.10 dst=198.51.100.5 port 443 session 12345678")
+              assert!(!exists(.siem.pii_masked))

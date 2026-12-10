@@ -1,0 +1,110 @@
+# Palo Alto Networks PAN-OS — syslog CSV (TRAFFIC / THREAT / SYSTEM)
+# 필드 위치(0-based)는 PAN-OS 11.1 Admin Guide "Syslog Field Descriptions" 기준
+#  https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/monitoring/use-syslog-for-monitoring/syslog-field-descriptions
+if pid == "paloalto" {
+  pa_s = replace(ah, r'^(?:- )+', "")            # IETF 헤더의 "- - - - " 제거
+  pa_c, pa_err = parse_csv(pa_s)
+  pa_t = ""
+  if pa_err == null { pa_t = upcase(string(pa_c[3]) ?? "") }
+  if pa_err != null || !includes(["TRAFFIC", "THREAT", "SYSTEM"], pa_t) {
+    .tags = push(array(.tags) ?? [], "device_parse_failure")
+  } else {
+    lib_ok = true
+    .siem.parser = "paloalto"
+    .observer.product = "PAN-OS"
+    .event.code = pa_t
+    .event.dataset = "paloalto." + downcase(pa_t)
+    if pa_t == "SYSTEM" {
+      .pan = {"type": pa_t, "subtype": pa_c[4], "receive_time": pa_c[1], "serial": pa_c[2], "generated_time": pa_c[6],
+              "vsys": pa_c[7], "eventid": pa_c[8], "object": pa_c[9], "module": pa_c[12], "severity": pa_c[13],
+              "description": pa_c[14]}
+      ev = downcase(string(pa_c[8]) ?? "")
+      .event.action = ev
+      .message = string(pa_c[14]) ?? .message
+      sev_txt = string(pa_c[13]) ?? ""
+      if contains(ev, "auth") || contains(ev, "login") || contains(ev, "logon") {
+        .event.category = ["authentication"]
+        if contains(ev, "fail") { .event.outcome = "failure" } else if contains(ev, "succ") { .event.outcome = "success" }
+        um, ue = parse_regex(string(pa_c[14]) ?? "", r'(?i)user(?:name)?\s*[:=]?\s*[\'"]?(?P<u>[A-Za-z0-9._\\@-]+)')
+        if ue == null { .user.name = um.u }
+        im, ie = parse_regex(string(pa_c[14]) ?? "", r'(?i)from\s*[:=]?\s*[\'"]?(?P<ip>\d{1,3}(?:\.\d{1,3}){3})')
+        if ie == null { .source.ip = im.ip }
+      } else if contains(ev, "config") || contains(ev, "commit") {
+        .event.category = ["configuration"]
+      } else {
+        .event.category = ["host"]
+      }
+      .log.parser = "paloalto:system"
+    } else {
+      .pan = {"type": pa_t, "subtype": pa_c[4], "receive_time": pa_c[1], "serial": pa_c[2], "generated_time": pa_c[6],
+              "src": pa_c[7], "dst": pa_c[8], "natsrc": pa_c[9], "natdst": pa_c[10], "rule": pa_c[11], "srcuser": pa_c[12],
+              "dstuser": pa_c[13], "app": pa_c[14], "vsys": pa_c[15], "from": pa_c[16], "to": pa_c[17],
+              "inbound_if": pa_c[18], "outbound_if": pa_c[19], "sessionid": pa_c[22], "sport": pa_c[24], "dport": pa_c[25],
+              "natsport": pa_c[26], "natdport": pa_c[27], "proto": pa_c[29], "action": pa_c[30]}
+      v7 = string(pa_c[7]) ?? ""
+      if is_ipv4(v7) || is_ipv6(v7) { .source.ip = v7 }
+      v8 = string(pa_c[8]) ?? ""
+      if is_ipv4(v8) || is_ipv6(v8) { .destination.ip = v8 }
+      v9 = string(pa_c[9]) ?? ""
+      if (is_ipv4(v9) || is_ipv6(v9)) && v9 != "0.0.0.0" { .source.nat.ip = v9 }
+      v10 = string(pa_c[10]) ?? ""
+      if (is_ipv4(v10) || is_ipv6(v10)) && v10 != "0.0.0.0" { .destination.nat.ip = v10 }
+      .source.port = to_int(pa_c[24]) ?? null
+      .destination.port = to_int(pa_c[25]) ?? null
+      .rule.name = pa_c[11]
+      .user.name = pa_c[12]
+      .network.application = pa_c[14]
+      .network.transport = pa_c[29]
+      .observer.ingress.zone = pa_c[16]
+      .observer.egress.zone = pa_c[17]
+      .event.action = pa_c[30]
+      .network.session_id = pa_c[22]
+      if pa_t == "TRAFFIC" {
+        .pan = merge(.pan, {"bytes": pa_c[31], "bytes_sent": pa_c[32], "bytes_received": pa_c[33],
+              "packets": pa_c[34], "start": pa_c[35], "elapsed": pa_c[36], "category": pa_c[37], "seqno": pa_c[39],
+              "srcloc": pa_c[41], "dstloc": pa_c[42], "pkts_sent": pa_c[44], "pkts_received": pa_c[45],
+              "session_end_reason": pa_c[46]})
+        .network.bytes = to_int(pa_c[31]) ?? null
+        .source.bytes = to_int(pa_c[32]) ?? null
+        .destination.bytes = to_int(pa_c[33]) ?? null
+        .network.packets = to_int(pa_c[34]) ?? null
+        .event.duration = (to_int(pa_c[36]) ?? 0) * 1000000000
+        .url.category = pa_c[37]
+        .event.reason = pa_c[46]
+        .event.category = ["network"]
+        st = downcase(string(pa_c[4]) ?? "")
+        .event.type = if includes(["deny", "drop"], st) { ["connection", "denied"] } else if st == "start" { ["connection", "start"] } else { ["connection", "end"] }
+        .log.parser = "paloalto:traffic"
+      } else {
+        .pan = merge(.pan, {"misc": pa_c[31], "threatid": pa_c[32], "category": pa_c[33], "severity": pa_c[34],
+              "direction": pa_c[35], "seqno": pa_c[36], "srcloc": pa_c[38], "dstloc": pa_c[39]})
+        st = downcase(string(pa_c[4]) ?? "")
+        tid = string(pa_c[32]) ?? ""
+        tm, te = parse_regex(tid, r'^(?P<name>.*?)\s*\((?P<id>\d+)\)$')
+        if te == null {
+          .threat.name = tm.name
+          .threat.id = tm.id
+        } else if tid != "" && tid != "(9999)" {
+          .threat.name = tid
+        }
+        misc = string(pa_c[31]) ?? ""
+        if misc != "" { .url.original = misc }
+        sev_txt = string(pa_c[34]) ?? ""
+        .rule.category = pa_c[33]
+        .network.direction = string(pa_c[35]) ?? null
+        if st == "url" {
+          .event.category = ["web"]
+          .url.category = pa_c[33]
+          del(.threat.name)
+        } else if includes(["virus", "wildfire", "wildfire-virus", "ml-virus", "file"], st) {
+          .event.category = ["malware"]
+        } else {
+          .event.category = ["intrusion_detection"]
+        }
+        .event.kind = "alert"
+        .event.type = ["info"]
+        .log.parser = "paloalto:threat"
+      }
+    }
+  }
+}

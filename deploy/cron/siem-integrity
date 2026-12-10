@@ -1,0 +1,4 @@
+# 07 15.9 원본 아카이브 봉인(일 00:10) · 무결성 검증(주 1회 월 03:30)
+SHELL=/bin/bash
+10 0 * * * root /usr/local/sbin/siem-archive-seal >> /var/log/siem-integrity.log 2>&1
+30 3 * * 1 root /usr/local/sbin/siem-integrity-verify >> /var/log/siem-integrity.log 2>&1

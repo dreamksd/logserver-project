@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""API가 관리하는 /var/lib/log-platform/vector/devices.csv → rsyslog lookup_table(JSON) 변환 후 rsyslog에 반영(HUP)."""
+import csv, json, os, subprocess, tempfile
+SRC = "/var/lib/log-platform/vector/devices.csv"
+DST = "/data/lookup/devgroup.json"
+GROUP = {"firewall": "fw", "ips": "ips", "ids": "ips", "switch": "network", "router": "network",
+         "network": "network", "vpn": "vpn", "waf": "waf", "server": "linux", "host": "linux", "windows": "windows",
+         "lb": "network", "loadbalancer": "network"}
+table = []
+with open(SRC, newline="") as f:
+    for r in csv.DictReader(f):
+        ip = (r.get("ip") or "").strip()
+        if ip:
+            table.append({"index": ip, "value": GROUP.get((r.get("device_type") or "").strip().lower(), "unknown")})
+body = json.dumps({"version": 1, "nomatch": "unknown", "type": "string", "table": table}, indent=1)
+old = open(DST).read() if os.path.exists(DST) else None
+if body != old:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(DST)); os.write(fd, body.encode()); os.close(fd)
+    os.chmod(tmp, 0o644); os.replace(tmp, DST)
+    subprocess.run(["systemctl", "kill", "-s", "HUP", "rsyslog"], check=False)  # lookup_table reloadOnHUP
+    print(f"devgroup lookup updated: {len(table)} entries")
+else:
+    print("devgroup lookup unchanged")

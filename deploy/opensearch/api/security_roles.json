@@ -1,0 +1,403 @@
+{
+ "siem_analyst": {
+  "cluster_permissions": [
+   "cluster_composite_ops_ro",
+   "cluster:admin/opendistro/alerting/alerts/ack",
+   "cluster:admin/opendistro/alerting/alerts/get",
+   "cluster:admin/opendistro/alerting/monitor/get",
+   "cluster:admin/opendistro/alerting/monitor/search"
+  ],
+  "description": "관제 담당자 — 로그·경보 읽기, 경보 Ack, 대시보드 조회",
+  "hidden": false,
+  "index_permissions": [
+   {
+    "allowed_actions": [
+     "read",
+     "indices:admin/mappings/get",
+     "indices:data/read/point_in_time/create",
+     "indices:data/read/point_in_time/delete"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "fw-*",
+     "security-*",
+     "system-*",
+     "network-*",
+     "app-*",
+     "unknown-syslog-*",
+     "logs-*",
+     "siem-alerts-*",
+     "siem-parse-failed-*",
+     "siem-incidents*",
+     "siem-health-*"
+    ],
+    "masked_fields": []
+   }
+  ],
+  "reserved": false,
+  "static": false,
+  "tenant_permissions": [
+   {
+    "allowed_actions": [
+     "kibana_all_read"
+    ],
+    "tenant_patterns": [
+     "global_tenant"
+    ]
+   }
+  ]
+ },
+ "siem_viewer": {
+  "cluster_permissions": [
+   "cluster_composite_ops_ro"
+  ],
+  "description": "조회 사용자 — 대시보드 읽기 전용, event.original 비노출(FLS), user.name 해시 마스킹",
+  "hidden": false,
+  "index_permissions": [
+   {
+    "allowed_actions": [
+     "read"
+    ],
+    "fls": [
+     "~event.original"
+    ],
+    "index_patterns": [
+     "fw-*",
+     "security-*",
+     "system-*",
+     "network-*",
+     "app-*",
+     "siem-alerts-*"
+    ],
+    "masked_fields": [
+     "user.name",
+     "source.ip::/\\.\\d+$/::.***"
+    ]
+   }
+  ],
+  "reserved": false,
+  "static": false,
+  "tenant_permissions": [
+   {
+    "allowed_actions": [
+     "kibana_all_read"
+    ],
+    "tenant_patterns": [
+     "global_tenant"
+    ]
+   }
+  ]
+ },
+ "siem_operator_server": {
+  "cluster_permissions": [
+   "cluster_composite_ops_ro"
+  ],
+  "description": "서버 운영자 — system-* 읽기 + DLS 담당 부서 자산만",
+  "hidden": false,
+  "index_permissions": [
+   {
+    "allowed_actions": [
+     "read"
+    ],
+    "dls": "{\"terms\": {\"siem.asset.owner\": [\"${attr.internal.department}\"]}}",
+    "fls": [],
+    "index_patterns": [
+     "system-*"
+    ],
+    "masked_fields": []
+   }
+  ],
+  "reserved": false,
+  "static": false,
+  "tenant_permissions": [
+   {
+    "allowed_actions": [
+     "kibana_all_read"
+    ],
+    "tenant_patterns": [
+     "global_tenant"
+    ]
+   }
+  ]
+ },
+ "siem_secmgr": {
+  "cluster_permissions": [
+   "cluster_composite_ops_ro",
+   "cluster:admin/opendistro/alerting/alerts/get",
+   "cluster:admin/opendistro/alerting/monitor/get",
+   "cluster:admin/opendistro/alerting/monitor/search"
+  ],
+  "description": "보안관리자 — 전 로그 읽기, 경보·Detector 관리(사전정의 역할 병행 매핑), 보고서",
+  "hidden": false,
+  "index_permissions": [
+   {
+    "allowed_actions": [
+     "read",
+     "indices:admin/mappings/get",
+     "indices:data/read/point_in_time/create",
+     "indices:data/read/point_in_time/delete"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "fw-*",
+     "security-*",
+     "system-*",
+     "network-*",
+     "app-*",
+     "unknown-syslog-*",
+     "logs-*",
+     "siem-alerts-*",
+     "siem-parse-failed-*",
+     "siem-incidents*",
+     "siem-health-*",
+     "siem-audit-api-*"
+    ],
+    "masked_fields": []
+   }
+  ],
+  "reserved": false,
+  "static": false,
+  "tenant_permissions": [
+   {
+    "allowed_actions": [
+     "kibana_all_write"
+    ],
+    "tenant_patterns": [
+     "global_tenant"
+    ]
+   }
+  ]
+ },
+ "siem_admin": {
+  "cluster_permissions": [
+   "cluster_all"
+  ],
+  "description": "SIEM 관리자 — 클러스터/인덱스 관리 (Security 설정 제외)",
+  "hidden": false,
+  "index_permissions": [
+   {
+    "allowed_actions": [
+     "indices_all"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "*"
+    ],
+    "masked_fields": []
+   }
+  ],
+  "reserved": false,
+  "static": false,
+  "tenant_permissions": [
+   {
+    "allowed_actions": [
+     "kibana_all_write"
+    ],
+    "tenant_patterns": [
+     "global_tenant"
+    ]
+   }
+  ]
+ },
+ "siem_log_writer": {
+  "cluster_permissions": [
+   "cluster_monitor",
+   "cluster_composite_ops",
+   "indices:data/write/bulk*",
+   "indices:admin/template/get",
+   "indices:admin/index_template/get"
+  ],
+  "hidden": false,
+  "index_permissions": [
+   {
+    "allowed_actions": [
+     "crud",
+     "create_index",
+     "indices:admin/mapping/put",
+     "indices_monitor"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "fw-*",
+     "security-*",
+     "system-*",
+     "network-*",
+     "app-*",
+     "unknown-syslog-*",
+     "logs-*",
+     "metrics-*"
+    ],
+    "masked_fields": []
+   }
+  ],
+  "reserved": false,
+  "static": false,
+  "tenant_permissions": []
+ },
+ "siem_auditor": {
+  "cluster_permissions": [
+   "cluster_composite_ops_ro"
+  ],
+  "description": "감사자 — siem-audit-*(Security 감사 + SOC API 감사) 읽기",
+  "hidden": false,
+  "index_permissions": [
+   {
+    "allowed_actions": [
+     "read",
+     "indices:admin/mappings/get",
+     "indices:data/read/point_in_time/create",
+     "indices:data/read/point_in_time/delete"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "siem-audit-*"
+    ],
+    "masked_fields": []
+   }
+  ],
+  "reserved": false,
+  "static": false,
+  "tenant_permissions": [
+   {
+    "allowed_actions": [
+     "kibana_all_read"
+    ],
+    "tenant_patterns": [
+     "global_tenant"
+    ]
+   }
+  ]
+ },
+ "siem_platform_api": {
+  "cluster_permissions": [
+   "cluster:admin/opendistro/ism/managedindex/explain",
+   "cluster:admin/opensearch/snapshot_management/policy/explain",
+   "cluster:admin/opensearch/snapshot_management/policy/get",
+   "cluster:admin/opensearch/snapshot_management/policy/search",
+   "cluster_composite_ops",
+   "cluster_monitor",
+   "indices:data/read/point_in_time/*",
+   "indices:data/read/scroll*",
+   "indices:data/read/search/template*"
+  ],
+  "hidden": false,
+  "index_permissions": [
+   {
+    "allowed_actions": [
+     "read",
+     "indices_monitor",
+     "indices:admin/mappings/get",
+     "indices:admin/get",
+     "indices:admin/resolve/index"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "*"
+    ],
+    "masked_fields": []
+   },
+   {
+    "allowed_actions": [
+     "crud",
+     "create_index",
+     "indices:admin/mapping/put",
+     "indices_monitor",
+     "indices:admin/refresh*"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "platform-*",
+     "alerts-*",
+     "siem-alerts-*",
+     "logs-api-*",
+     "security-*",
+     "app-*",
+     "siem-incidents*",
+     "siem-health-*"
+    ],
+    "masked_fields": []
+   },
+   {
+    "allowed_actions": [
+     "create_index",
+     "indices:data/write/index",
+     "indices:data/write/bulk*",
+     "indices:admin/mapping/put",
+     "indices_monitor"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "siem-audit-api-*"
+    ],
+    "masked_fields": []
+   },
+   {
+    "allowed_actions": [
+     "read"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "siem-audit-security-*",
+     "siem-audit-20*"
+    ],
+    "masked_fields": []
+   },
+   {
+    "allowed_actions": [
+     "indices:admin/opensearch/ism/managedindex/explain"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "*"
+    ],
+    "masked_fields": []
+   },
+   {
+    "allowed_actions": [
+     "read"
+    ],
+    "fls": [],
+    "index_patterns": [
+     "siem-integrity"
+    ],
+    "masked_fields": []
+   }
+  ],
+  "reserved": false,
+  "static": false,
+  "tenant_permissions": []
+ },
+ "siem_operator_network": {
+  "cluster_permissions": [
+   "cluster_composite_ops_ro"
+  ],
+  "description": "네트워크 운영자 — network-*/fw-* 읽기 + DLS 담당 부서 자산만",
+  "hidden": false,
+  "index_permissions": [
+   {
+    "allowed_actions": [
+     "read"
+    ],
+    "dls": "{\"terms\": {\"siem.asset.owner\": [\"${attr.internal.department}\"]}}",
+    "fls": [],
+    "index_patterns": [
+     "network-*",
+     "fw-*"
+    ],
+    "masked_fields": []
+   }
+  ],
+  "reserved": false,
+  "static": false,
+  "tenant_permissions": [
+   {
+    "allowed_actions": [
+     "kibana_all_read"
+    ],
+    "tenant_patterns": [
+     "global_tenant"
+    ]
+   }
+  ]
+ }
+}

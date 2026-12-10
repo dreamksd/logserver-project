@@ -1,0 +1,6 @@
+[Unit]
+Description=Watch API-managed devices.csv for rsyslog devgroup lookup
+[Path]
+PathChanged=/var/lib/log-platform/vector/devices.csv
+[Install]
+WantedBy=multi-user.target

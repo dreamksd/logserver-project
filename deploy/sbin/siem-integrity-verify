@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# /usr/local/sbin/siem-integrity-verify — 주 1회 매니페스트 서명·파일 해시·체인 재계산 검증 (설계서 07 15.9)
+#   결과를 siem-integrity 인덱스(type=verify)에 기록 → SOC API ops_monitor 가 status=fail 을 DET-OPS-11(Critical)로 경보
+set -uo pipefail
+INT=${SIEM_INT:-/data/integrity}
+PUB=/etc/pki/siem/integrity-sign.pub
+OS=https://__SIEM_IP__:9200
+C=(--cacert /etc/siem/root-ca.pem --cert /etc/opensearch/certs/admin.pem --key /etc/opensearch/certs/admin-key.pem)
+P=(); N=0; PREV=GENESIS
+while read -r DAY CHAIN MHASH; do
+  N=$((N+1)); MAN=$INT/manifest-$DAY.txt
+  [ -f "$MAN" ] || { P+=("$DAY: 매니페스트 없음"); continue; }
+  [ "$(sha256sum "$MAN" | awk '{print $1}')" = "$MHASH" ] || P+=("$DAY: 매니페스트 해시 불일치")
+  openssl dgst -sha256 -verify "$PUB" -signature "$MAN.sig" "$MAN" >/dev/null 2>&1 || P+=("$DAY: 서명 검증 실패")
+  [ "$(printf '%s%s' "$MHASH" "$PREV" | sha256sum | awk '{print $1}')" = "$CHAIN" ] || P+=("$DAY: 체인 불일치")
+  while read -r H F; do
+    if [ ! -f "$F" ]; then P+=("$DAY: 파일 없음 $F")
+    elif [ "$(sha256sum "$F" | awk '{print $1}')" != "$H" ]; then P+=("$DAY: 파일 변조 $F"); fi
+  done < "$MAN"
+  PREV=$CHAIN
+done < $INT/chain.log
+ST=$([ ${#P[@]} -eq 0 ] && echo ok || echo fail)
+PJ=$(printf '%s\n' "${P[@]:-}" | python3 -c 'import sys,json;print(json.dumps([l.strip() for l in sys.stdin if l.strip()][:50],ensure_ascii=False))')
+[ -n "${SIEM_NOINDEX:-}" ] || curl -s "${C[@]}" -XPOST "$OS/siem-integrity/_doc" -H 'Content-Type: application/json' -d @- >/dev/null <<EOF
+{"@timestamp":"$(date -u +%FT%TZ)","integrity":{"type":"verify","status":"$ST","days":$N,"problems":$PJ,"chain_head":"$PREV"}}
+EOF
+echo "verify $ST days=$N problems=${#P[@]}"; printf '  %s\n' "${P[@]:-}"
+[ "$ST" = ok ]

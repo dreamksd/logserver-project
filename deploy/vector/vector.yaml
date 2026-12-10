@@ -1,0 +1,282 @@
+# /etc/vector/vector.yaml  — Syslog 수집 → 파싱/정규화 → 장비정보 보강 → OpenSearch
+data_dir: /var/lib/vector
+
+log_schema:
+  timestamp_key: "@timestamp"     # 인덱스명 날짜(%Y.%m.%d) 계산 기준 필드
+
+api:
+  enabled: true
+  address: 127.0.0.1:8686         # vector top / health 용 (로컬 전용)
+
+enrichment_tables:
+  devices:                         # 백엔드 API(수집 설정)가 생성/갱신하는 장비 목록
+    type: file
+    file:
+      path: /var/lib/log-platform/vector/devices.csv
+      encoding: { type: csv }
+    schema:
+      ip: string
+      name: string
+      vendor: string
+      site: string
+      device_type: string
+      parser_id: string
+      criticality: string
+      collect_method: string
+      owner: string                # 자산 담당 부서 (assets.owner_dept) → siem.asset.owner (07 15.3 운영자 DLS)
+
+  geoip_city:                      # DB-IP IP to City Lite (CC BY 4.0, https://db-ip.com) — /usr/local/sbin/siem-geoip-update 월간 갱신
+    type: mmdb
+    path: /var/lib/siem-geoip/dbip-city-lite.mmdb
+
+secret:
+  local:
+    type: directory
+    path: /etc/vector/secrets
+
+sources:
+  rsyslog_relay:                 # 설계서 7.3 혼합 구성: 장비 → rsyslog(514/6514, 원본 아카이브) → 여기로 중계
+    type: socket
+    mode: tcp
+    address: 127.0.0.1:5514
+    framing:
+      method: newline_delimited
+      newline_delimited: { max_length: 131072 }
+    decoding: { codec: json }
+  vector_internal:
+    type: internal_logs
+
+transforms:
+  rsyslog_unwrap:                # rsyslog JSON(fromhost_ip, raw, received) → 기존 socket 입력 형태(.message/.host)로 복원
+    type: remap
+    inputs: [rsyslog_relay]
+    source: |
+      .rsyslog_received = .received
+      .message = .raw
+      .host = .fromhost_ip
+      .port = null
+      del(.raw); del(.fromhost_ip); del(.received); del(.devgroup); del(.source_type)
+
+  syslog_normalize:
+    type: remap
+    inputs: [rsyslog_unwrap]
+    source: |
+      raw = to_string(.message) ?? ""
+      src_ip = to_string(.host) ?? ""
+      src_port = .port
+      # rsyslog 수신시각 사용(디스크 큐 재전송 시에도 실제 수신시각 유지), 없으면 현재시각
+      received = now()
+      if is_string(.rsyslog_received) {
+        rt, rt_err = parse_timestamp(string!(.rsyslog_received), "%+")
+        if rt_err == null { received = rt }
+      }
+
+      p, err = parse_syslog(raw)
+      if err != null { p = {} }
+
+      # 장비 시계 오차/연도 없는 RFC3164 대비: 수신시각과 ±1일 이상 차이나면 수신시각 사용
+      ts = received
+      if is_timestamp(p.timestamp) {
+        evt_ts = timestamp!(p.timestamp)
+        diff = to_unix_timestamp(evt_ts) - to_unix_timestamp(received)
+        if diff < 86400 && diff > -86400 { ts = evt_ts }
+      }
+
+      sev = to_string(p.severity || "unknown")
+      sev_codes = {"emerg":0,"alert":1,"crit":2,"err":3,"warning":4,"notice":5,"info":6,"debug":7}
+      sev_code = get(sev_codes, [sev]) ?? null
+
+      pid = if p.procid != null { to_string(p.procid) } else { null }
+      dev, dev_err = get_enrichment_table_record("devices", {"ip": src_ip})
+
+      . = {
+        "@timestamp": ts,
+        "message": p.message || raw,
+        "event": {
+          "original": raw,
+          "created": received,
+          "dataset": "syslog",
+          "kind": "event"
+        },
+        "log": { "source": { "ip": src_ip, "port": src_port } },
+        "host": { "name": p.hostname || src_ip },
+        "process": { "name": p.appname, "pid": pid },
+        "syslog_tmp": {
+          "severity": { "name": sev, "code": sev_code },
+          "facility": { "name": p.facility },
+          "msgid": p.msgid,
+          "version": p.version
+        }
+      }
+      .log.syslog = del(.syslog_tmp)
+
+      # ── 인증 로그 파싱 (sshd) → source.ip(접속자), user.name, event.outcome ──
+      if .process.name == "sshd" {
+        m, e = parse_regex(.message, r'^(?P<result>Failed|Accepted) (?P<method>\S+) for (?:invalid user )?(?P<user>\S+) from (?P<ip>[0-9a-fA-F:.]+) port (?P<port>\d+)')
+        if e == null {
+          .event.category = "authentication"
+          .event.action = "ssh_login"
+          .event.outcome = if m.result == "Accepted" { "success" } else { "failure" }
+          .user = { "name": m.user }
+          .source = { "ip": m.ip, "port": to_int(m.port) ?? null }
+          .auth = { "method": m.method }
+        } else {
+          m2, e2 = parse_regex(.message, r'^Invalid user (?P<user>\S*) from (?P<ip>[0-9a-fA-F:.]+)')
+          if e2 == null {
+            .event.category = "authentication"
+            .event.action = "ssh_invalid_user"
+            .event.outcome = "failure"
+            .user = { "name": m2.user }
+            .source = { "ip": m2.ip }
+          }
+        }
+      }
+      # ── 방화벽/UTM key=value 로그 (FortiGate 등: srcip=.. dstip=.. action=..) ──
+      if .event.category == null && contains(to_string(.message), "srcip=") {
+        kv, kv_err = parse_key_value(.message)
+        if kv_err == null {
+          .event.category = "network"
+          if kv.action != null { .event.action = kv.action }
+          if kv.srcip != null { .source = { "ip": kv.srcip, "port": to_int(kv.srcport) ?? null } }
+          if kv.dstip != null { .destination = { "ip": kv.dstip, "port": to_int(kv.dstport) ?? null } }
+          if kv.user != null { .user = { "name": kv.user } }
+          .fw = kv
+        }
+      }
+
+      if dev_err == null {
+        .device = { "name": dev.name, "vendor": dev.vendor, "site": dev.site,
+                    "type": dev.device_type, "registered": true,
+                    "parser_id": dev.parser_id, "collect_method": dev.collect_method }
+        asset = {}
+        if is_string(dev.criticality) && dev.criticality != "" { asset.criticality = dev.criticality }
+        if is_string(dev.owner) && dev.owner != "" { asset.owner = dev.owner }
+        if length(asset) > 0 { .siem = { "asset": asset } }
+      } else {
+        .device = { "registered": false }
+        .tags = ["unregistered_source"]
+      }
+      if err != null { .tags = push(array(.tags) ?? [], "syslog_parse_failure") }
+      . = compact(., recursive: true)
+
+  vendor_route:                  # 내장 파서 분기 (.device.parser_id → 파서 파일별 remap, 단일 프로그램 컴파일 비용 회피)
+    type: route
+    inputs: [syslog_normalize]
+    route:
+      paloalto: '.device.parser_id == "paloalto"'
+      fortigate: '.device.parser_id == "fortigate"'
+      checkpoint: '.device.parser_id == "checkpoint"'
+      juniper_srx: '.device.parser_id == "juniper-srx"'
+      kv_alias: '.device.parser_id == "ahnlab-trusguard" || .device.parser_id == "generic-kv"'
+      piolink_webfront: '.device.parser_id == "piolink-webfront"'
+      linux: '.device.parser_id == "linux"'
+      windows: '.device.parser_id == "windows"'
+
+  vp_paloalto:
+    type: remap
+    inputs: [vendor_route.paloalto]
+    file: /var/lib/log-platform/vector/parsers/paloalto.vrl
+
+  vp_fortigate:
+    type: remap
+    inputs: [vendor_route.fortigate]
+    file: /var/lib/log-platform/vector/parsers/fortigate.vrl
+
+  vp_checkpoint:
+    type: remap
+    inputs: [vendor_route.checkpoint]
+    file: /var/lib/log-platform/vector/parsers/checkpoint.vrl
+
+  vp_juniper_srx:
+    type: remap
+    inputs: [vendor_route.juniper_srx]
+    file: /var/lib/log-platform/vector/parsers/juniper-srx.vrl
+
+  vp_kv_alias:
+    type: remap
+    inputs: [vendor_route.kv_alias]
+    file: /var/lib/log-platform/vector/parsers/kv-alias.vrl
+
+  vp_piolink_webfront:            # PIOLINK WEBFRONT-K 전용 (운영 장비 샘플 형식 waf_sec/waf_access/waf_audit)
+    type: remap
+    inputs: [vendor_route.piolink_webfront]
+    file: /var/lib/log-platform/vector/parsers/piolink-webfront.vrl
+
+  vp_linux:
+    type: remap
+    inputs: [vendor_route.linux]
+    file: /var/lib/log-platform/vector/parsers/linux.vrl
+
+  vp_windows:
+    type: remap
+    inputs: [vendor_route.windows]
+    file: /var/lib/log-platform/vector/parsers/windows.vrl
+
+  device_parse:                    # 장비별 파싱 (웹 UI '수집 장비' 화면 설정 → 백엔드가 생성)
+    type: remap
+    inputs: [vendor_route._unmatched, vp_paloalto, vp_fortigate, vp_checkpoint, vp_juniper_srx, vp_kv_alias, vp_piolink_webfront, vp_linux, vp_windows]
+    file: /var/lib/log-platform/vector/device_parsers.vrl
+
+  geo_enrich:                    # GeoIP 보강 (source/destination.geo.*) — /etc/vector/geo_enrich.vrl
+    type: remap
+    inputs: [device_parse]
+    file: /etc/vector/geo_enrich.vrl
+
+  pii_mask:                      # 07 15.8 저장 전 민감정보 마스킹 (주민번호·카드·휴대폰·URL 비밀값) — /etc/vector/pii_mask.vrl
+    type: remap
+    inputs: [geo_enrich]
+    file: /etc/vector/pii_mask.vrl
+
+  siem_route:                    # 설계서 10.1 인덱스 명명 규칙: <category>-<product>-yyyy.MM.dd
+    type: remap
+    inputs: [pii_mask]
+    source: |
+      t = downcase(string(.device.type) ?? "")
+      v = replace(downcase(string(.device.vendor) ?? ""), r'[^a-z0-9]', "")
+      lt = "unknown-syslog"
+      if t == "windows" {
+        lt = "system-windows"
+      } else if t == "firewall" {
+        lt = if v == "" { "fw-unknown" } else { "fw-" + v }
+      } else if t == "server" || t == "host" {
+        lt = "system-linux"
+      } else if t == "switch" || t == "router" || t == "network" {
+        lt = if v == "" { "network-switch" } else { "network-" + v }
+      } else if t == "waf" {
+        lt = "security-waf"
+      } else if t == "vpn" {
+        lt = "security-vpn"
+      } else if t == "ips" || t == "ids" {
+        lt = "security-ids"
+      } else if t == "lb" || t == "loadbalancer" {
+        lt = "network-lb"
+      }
+      if !is_string(.siem.log_type) { .siem.log_type = lt }   # 내장 파서가 정한 log_type 우선
+
+sinks:
+  opensearch_syslog:
+    type: elasticsearch
+    inputs: [siem_route]
+    endpoints: ["https://__SIEM_IP__:9200"]
+    auth:
+      strategy: basic
+      user: vector_writer
+      password: "SECRET[local.os_password]"
+    tls:
+      ca_file: /etc/siem/root-ca.pem
+    api_version: v8
+    mode: bulk
+    bulk:
+      index: "logs-syslog-%Y.%m.%d"   # OpenSearch siem-syslog-reroute 파이프라인이 siem.log_type 기준 설계서 인덱스로 재지정
+    batch: { max_events: 1000, timeout_secs: 2 }
+    request_retry_partial: true
+    healthcheck: { enabled: true }
+    buffer:                      # OpenSearch 장애 시 디스크 버퍼링(최대 2GB) 후 재전송
+      type: disk
+      max_size: 2147483648
+      when_full: block
+
+  vector_self_log:               # Vector 자체 경고/오류는 journald 로
+    type: console
+    inputs: [vector_internal]
+    encoding: { codec: text }

@@ -1,0 +1,114 @@
+# Fortinet FortiGate (FortiOS) — key=value (traffic / utm / event)
+# 필드명: FortiOS 7.4 Log Message Reference (traffic forward 13, admin login fail 32002 필드표)
+#  https://docs.fortinet.com/document/fortigate/7.4.0/fortios-log-message-reference/
+# utm(ips/webfilter/virus) 필드명(attack, attackid, catdesc, virus ...)은 공식 문서 확인 필요
+if pid == "fortigate" {
+  fm, fe = parse_regex(raw0, r'(?P<kv>(?:date|logver|eventtime|devname|devid|logid)=.*)$')
+  ff = {}
+  fperr = "no key=value body"
+  if fe == null {
+    ff, fperr = parse_key_value(string(fm.kv) ?? "", key_value_delimiter: "=", field_delimiter: " ")
+  }
+  if fperr != null || ff.type == null {
+    .tags = push(array(.tags) ?? [], "device_parse_failure")
+  } else {
+    lib_ok = true
+    .fgt = ff
+    # FortiGate 는 RFC3164/5424 헤더 없이 "<PRI>date=.. time=.." 로 보내는 것이 일반적 → 공통 단계 태그 제거
+    .tags = filter(array(.tags) ?? []) -> |_i, t| { t != "syslog_parse_failure" }
+    # 발생 시각: eventtime(epoch, 버전에 따라 s/ms/ns) — 수신 시각과 ±1일 이내일 때만 사용
+    fet = string(ff.eventtime) ?? ""
+    if match(fet, r'^\d{10,19}$') {
+      fen = to_int(fet) ?? 0
+      fts = now()
+      if length(fet) >= 19 {
+        fts = from_unix_timestamp(fen, unit: "nanoseconds") ?? fts
+      } else if length(fet) >= 13 {
+        fts = from_unix_timestamp(fen, unit: "milliseconds") ?? fts
+      } else {
+        fts = from_unix_timestamp(fen) ?? fts
+      }
+      fcr = timestamp(.event.created) ?? now()
+      fdf = to_unix_timestamp(fts) - to_unix_timestamp(fcr)
+      if fdf < 86400 && fdf > -86400 { ."@timestamp" = fts }
+    }
+    .siem.parser = "fortigate"
+    .observer.product = "FortiOS"
+    ft = downcase(string(ff.type) ?? "")
+    fs = downcase(string(ff.subtype) ?? "")
+    .event.code = ff.logid
+    .event.dataset = "fortinet." + ft
+    sev_txt = string(ff.level) ?? ""
+    if ff.devname != null { .observer.name = ff.devname; .host.name = ff.devname; .host.hostname = ff.devname }
+    if ff.devid != null { .observer.serial_number = ff.devid }
+    fsip = string(ff.srcip) ?? ""
+    if is_ipv4(fsip) || is_ipv6(fsip) { .source.ip = fsip }
+    fdip = string(ff.dstip) ?? ""
+    if is_ipv4(fdip) || is_ipv6(fdip) { .destination.ip = fdip }
+    if ff.srcport != null { .source.port = to_int(ff.srcport) ?? null }
+    if ff.dstport != null { .destination.port = to_int(ff.dstport) ?? null }
+    ftip = string(ff.transip) ?? ""
+    if is_ipv4(ftip) { .source.nat.ip = ftip }
+    if ff.user != null { .user.name = ff.user }
+    .event.action = ff.action
+    .rule.id = ff.policyid
+    .rule.name = ff.policyname || ff.policyid
+    .network.application = ff.app
+    .network.transport = ff.proto
+    .observer.ingress.interface.name = ff.srcintf
+    .observer.egress.interface.name = ff.dstintf
+    .network.session_id = ff.sessionid
+    if ff.srccountry != null && ff.srccountry != "Reserved" { .source.geo.country_name = ff.srccountry }
+    if ff.dstcountry != null && ff.dstcountry != "Reserved" { .destination.geo.country_name = ff.dstcountry }
+    if ft == "traffic" {
+      .event.category = ["network"]
+      .source.bytes = to_int(ff.sentbyte) ?? null
+      .destination.bytes = to_int(ff.rcvdbyte) ?? null
+      .network.bytes = (to_int(ff.sentbyte) ?? 0) + (to_int(ff.rcvdbyte) ?? 0)
+      .event.duration = (to_int(ff.duration) ?? 0) * 1000000000
+      fa = downcase(string(ff.action) ?? "")
+      .event.type = if fa == "deny" { ["connection", "denied"] } else if fa == "start" { ["connection", "start"] } else { ["connection", "end"] }
+      .log.parser = "fortigate:traffic"
+    } else if ft == "utm" {
+      .event.kind = "alert"
+      if fs == "ips" || fs == "anomaly" {
+        .event.category = ["intrusion_detection"]
+        .threat.name = ff.attack
+        .threat.id = ff.attackid
+        if ff.severity != null { sev_txt = string(ff.severity) ?? sev_txt }
+      } else if fs == "virus" {
+        .event.category = ["malware"]
+        .threat.name = ff.virus
+        if ff.filename != null { .file.name = ff.filename }
+      } else if fs == "webfilter" {
+        .event.category = ["web"]
+        .url.domain = ff.hostname
+        .url.original = ff.url
+        .url.category = ff.catdesc
+      } else if fs == "app-ctrl" {
+        .event.category = ["network"]
+      } else {
+        .event.category = ["intrusion_detection"]
+      }
+      if ff.url != null && .url.original == null { .url.original = ff.url }
+      .log.parser = "fortigate:utm-" + fs
+    } else if ft == "event" {
+      .message = ff.msg || ff.logdesc || .message
+      fact = downcase(string(ff.action) ?? "")
+      fst = downcase(string(ff.status) ?? "")
+      if fact == "login" || fact == "logout" || contains(downcase(string(ff.logdesc) ?? ""), "login") {
+        .event.category = ["authentication"]
+        .event.action = if fact != "" { fact } else { "login" }
+        if fst == "success" { .event.outcome = "success" } else if fst == "failed" || fst == "failure" { .event.outcome = "failure" }
+        if ff.ui != null { .fgt.ui = ff.ui }
+      } else if contains(fact, "edit") || contains(fact, "add") || contains(fact, "delete") || fs == "config" {
+        .event.category = ["configuration"]
+      } else {
+        .event.category = ["host"]
+      }
+      .log.parser = "fortigate:event-" + fs
+    } else {
+      .log.parser = "fortigate:" + ft
+    }
+  }
+}

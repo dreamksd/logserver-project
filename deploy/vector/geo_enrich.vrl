@@ -1,0 +1,33 @@
+# GeoIP 보강 (설계서 FR-PRS-03) — source.ip / destination.ip
+#  - 공인 IP: DB-IP IP to City Lite (CC BY 4.0, https://db-ip.com) MMDB 조회 → siem.geo.source = "db-ip"
+#  - 사설/루프백/링크로컬/멀티캐스트/RFC 5737 문서용 대역(192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24)은 조회하지 않음
+#    (2026-12-08 테스트용 가짜 국가 배정 'lab-rfc5737' 제거). 파서가 이미 넣은 geo 값은 유지
+skip = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "100.64.0.0/10",
+        "0.0.0.0/8", "224.0.0.0/4", "240.0.0.0/4", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24",
+        "::1/128", "fc00::/7", "fe80::/10", "2001:db8::/32"]
+geo_src = []
+
+sides = ["source", "destination"]
+for_each(sides) -> |_i, side| {
+  ip = to_string(get(., [side, "ip"]) ?? "") ?? ""
+  has = is_string(get(., [side, "geo", "country_iso_code"]) ?? null)
+  if ip != "" && !has && (is_ipv4(ip) || is_ipv6(ip)) {
+    private = false
+    for_each(skip) -> |_j, c| { if ip_cidr_contains(c, ip) ?? false { private = true } }
+    if !private {
+      rec, err = get_enrichment_table_record("geoip_city", {"ip": ip})
+      if err == null {
+        geo = {}
+        if rec.country.iso_code != null { geo.country_iso_code = rec.country.iso_code }
+        if rec.country.names.en != null { geo.country_name = rec.country.names.en }
+        if rec.city.names.en != null { geo.city_name = rec.city.names.en }
+        if rec.location.latitude != null && rec.location.longitude != null {
+          geo.location = {"lat": rec.location.latitude, "lon": rec.location.longitude}
+        }
+        . = set!(., [side, "geo"], geo)
+        geo_src = push(geo_src, "db-ip")
+      }
+    }
+  }
+}
+if length(geo_src) > 0 { .siem.geo.source = unique(geo_src) }

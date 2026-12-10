@@ -1,0 +1,56 @@
+# ── 내장 파서 공통 후처리 (설계서 8.2 공통 필드 정규화) ──
+if lib_ok {
+  # 사용자: CORP\kim → user.name=kim, user.domain=CORP / kim@corp.local → kim + corp.local (소문자)
+  un = string(.user.name) ?? ""
+  if un != "" {
+    pu, eu = parse_regex(un, r'^(?P<d>[^\\]+)\\(?P<u>.+)$')
+    if eu == null {
+      .user.domain = pu.d
+      un = string(pu.u) ?? un
+    } else {
+      pa, ea = parse_regex(un, r'^(?P<u>[^@\s]+)@(?P<d>[A-Za-z0-9.\-]+\.[A-Za-z]{2,})$')
+      if ea == null {
+        .user.domain = pa.d
+        un = string(pa.u) ?? un
+      }
+    }
+    if un == "-" || un == "" { del(.user.name) } else { .user.name = downcase(un) }
+  }
+  # 전송 계층: 숫자/문자 프로토콜 → tcp/udp/icmp
+  pr = downcase(string(.network.transport) ?? "")
+  if pr == "" { pr = downcase(string(.network.protocol) ?? "") }
+  tp = get({"6": "tcp", "17": "udp", "1": "icmp", "58": "ipv6-icmp", "tcp": "tcp", "udp": "udp", "icmp": "icmp"}, [pr]) ?? null
+  if tp != null { .network.transport = tp }
+  # siem.action: allow / deny / drop / reset / block / alert
+  a0 = downcase(string(.event.action) ?? "")
+  na = null
+  if includes(["allow", "accept", "accepted", "pass", "passthrough", "permit", "permitted", "close", "start", "end", "success"], a0) {
+    na = "allow"
+  } else if includes(["deny", "denied", "reject", "rejected", "policy-deny", "blocked-policy"], a0) {
+    na = "deny"
+  } else if includes(["drop", "dropped", "drop-icmp", "drop icmp", "drop-all-packets", "random-drop", "prevent", "prevented"], a0) {
+    na = "drop"
+  } else if starts_with(a0, "reset") || starts_with(a0, "client-rst") || starts_with(a0, "server-rst") {
+    na = "reset"
+  } else if includes(["block", "blocked", "block-url", "block-ip", "sinkhole", "block-continue", "block-override", "quarantine", "blocked-url", "cut"], a0) {
+    na = "block"
+  } else if includes(["alert", "detect", "detected", "monitor", "monitored", "log", "inform", "bypass"], a0) {
+    na = "alert"
+  }
+  if na != null && .siem.action == null { .siem.action = na }
+  if .event.outcome == null {
+    sa = string(.siem.action) ?? ""
+    if sa == "allow" { .event.outcome = "success" }
+    if includes(["deny", "drop", "reset", "block"], sa) { .event.outcome = "failure" }
+  }
+  # 위험도: 원천 문자열 → siem.severity_id / siem.severity (설계서 8.3)
+  if sev_txt != "" && .siem.severity_id == null {
+    sid = get({"informational": 1, "info": 1, "information": 1, "debug": 1, "low": 2, "notice": 2,
+               "medium": 3, "warning": 3, "warn": 3, "high": 4, "error": 4, "err": 4,
+               "critical": 5, "crit": 5, "alert": 5, "emergency": 5, "emerg": 5}, [downcase(sev_txt)]) ?? null
+    if sid != null {
+      .siem.severity_id = sid
+      .siem.severity = get(["", "informational", "low", "medium", "high", "critical"], [to_int(sid) ?? 0]) ?? null
+    }
+  }
+}

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# /usr/local/sbin/siem-archive-seal [YYYY-MM-DD] — 전일 원본 아카이브 봉인 (설계서 07 15.9)
+#   gzip → 파일별 SHA-256 매니페스트 → 해시 체인 H_n = SHA256(manifest_hash || H_n-1) → RSA 서명 → siem-integrity 인덱스
+#   WORM(백업 서버 Object Lock) 전송은 백업 서버 미구성으로 생략 — 운영 시 rsync 단계 추가
+set -euo pipefail
+DAY=${1:-$(date -d yesterday +%F)}
+[[ $DAY =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "bad day: $DAY" >&2; exit 2; }
+ARC=${SIEM_ARC:-/data/archive}
+INT=${SIEM_INT:-/data/integrity}
+KEY=/etc/pki/siem/integrity-sign.key
+MAN=$INT/manifest-$DAY.txt
+OS=https://__SIEM_IP__:9200
+C=(--cacert /etc/siem/root-ca.pem --cert /etc/opensearch/certs/admin.pem --key /etc/opensearch/certs/admin-key.pem)
+install -d -m 750 $INT
+exec 9>$INT/.lock; flock -n 9 || { echo "already running" >&2; exit 1; }
+if grep -q "^$DAY " $INT/chain.log 2>/dev/null; then echo "$DAY already sealed"; exit 0; fi
+PREV=$(tail -n1 $INT/chain.log 2>/dev/null | awk '{print $2}' || true); PREV=${PREV:-GENESIS}
+
+find "$ARC" -type f -name "$DAY.log" -exec gzip -9 {} \;
+: > "$MAN.tmp"
+while IFS= read -r f; do sha256sum "$f" >> "$MAN.tmp"; done < <(find "$ARC" -type f -name "$DAY.log.gz" | sort)
+mv "$MAN.tmp" "$MAN"; chmod 440 "$MAN"
+MAN_HASH=$(sha256sum "$MAN" | awk '{print $1}')
+CHAIN=$(printf '%s%s' "$MAN_HASH" "$PREV" | sha256sum | awk '{print $1}')
+openssl dgst -sha256 -sign "$KEY" -out "$MAN.sig" "$MAN"; chmod 440 "$MAN.sig"
+echo "$DAY $CHAIN $MAN_HASH" >> $INT/chain.log
+chmod 640 $INT/chain.log
+FILES=$(wc -l < "$MAN"); BYTES=$(awk '{print $2}' "$MAN" | xargs -r stat -c %s | awk '{s+=$1} END {print s+0}')
+[ -n "${SIEM_NOINDEX:-}" ] || curl -s "${C[@]}" -XPUT "$OS/siem-integrity/_doc/seal-$DAY" -H 'Content-Type: application/json' -d @- >/dev/null <<EOF
+{"@timestamp":"$(date -u +%FT%TZ)","integrity":{"type":"seal","day":"$DAY","status":"ok","files":$FILES,"bytes":$BYTES,
+ "manifest":"$MAN","manifest_sha256":"$MAN_HASH","chain":"$CHAIN","prev_chain":"$PREV",
+ "signature":"$MAN.sig","sign_key_sha256":"$(openssl pkey -in $KEY -pubout 2>/dev/null | sha256sum | awk '{print $1}')"}}
+EOF
+echo "sealed $DAY files=$FILES chain=${CHAIN:0:16}…"
