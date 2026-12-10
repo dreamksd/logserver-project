@@ -639,7 +639,7 @@ const OSD_WS = '/w/__OSD_WS__';
 const OSD_SCREENS = [['siem-d01-main', '01 통합 보안관제 메인'], ['siem-d02-live', '02 실시간 로그 모니터링'],
   ['siem-d03-events', '03 보안 이벤트 현황'], ['siem-d04-devices', '04 장비별 로그 수집 현황'],
   ['siem-d05-severity', '05 위험도별 이벤트 현황'], ['siem-d06-geo', '06 공격 IP 및 국가별 현황'],
-  ['siem-d07-fw', '07 방화벽 및 IPS 이벤트 분석'], ['siem-d08-server', '08 서버 보안 이벤트 분석'],
+  ['siem-d07-fw', '07 방화벽 · IPS · 웹방화벽 이벤트 분석'], ['siem-d08-server', '08 서버 보안 이벤트 분석'],
   ['siem-d09-login', '09 사용자 로그인 분석'], ['siem-d10-mitre', '10 MITRE ATT&CK 기반 공격 현황'],
   ['siem-d11-detail', '11 탐지 이벤트 상세 분석'], ['siem-d12-health', '12 장애 및 로그 수집 상태']];
 // OSD 워크스페이스 모드(workspace.enabled) — 대시보드는 '보안관제' 워크스페이스 경로로 열어야 함 (밖에서는 Application Not Found)
