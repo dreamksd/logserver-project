@@ -197,7 +197,7 @@ def collect_health():
     ips = [str(d.ip) for d in devs]
     ids = [d.id for d in devs]
 
-    sys_res = c.search(index="logs-syslog-*", ignore_unavailable=True, allow_no_indices=True, body={
+    sys_res = c.search(index="logs-all", ignore_unavailable=True, allow_no_indices=True, body={
         "size": 0, "query": {"bool": {"filter": [{"terms": {"log.source.ip": ips}},
                                                  {"range": {"@timestamp": {"gte": "now-7d"}}}]}},
         "aggs": {"k": {"terms": {"field": "log.source.ip", "size": len(ips)},
