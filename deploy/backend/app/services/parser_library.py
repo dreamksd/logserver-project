@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 CONTENT = Path(__file__).resolve().parent.parent / "content" / "parsers"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 @dataclass(frozen=True)
@@ -87,14 +87,17 @@ PARSERS: dict[str, ParserDef] = {p.id: p for p in [
         )),
     ParserDef(
         id="juniper-srx", name="Juniper SRX (structured-data syslog)", vendor="juniper", device_type="firewall",
-        method="sd-syslog", log_type="fw-juniper", log_kinds=("RT_FLOW_SESSION_CREATE/CLOSE/DENY", "RT_IDP", "RT_SCREEN"),
+        method="sd-syslog", log_type="fw-juniper", log_kinds=("RT_FLOW_SESSION_CREATE/CLOSE/DENY", "RT_IDP", "RT_SCREEN", "system(UI_*/CHASSISD_* 등 SD)", "other(SD 없음/BSD)"),
         verification="partial",
         reference="https://www.juniper.net/documentation/us/en/software/junos/flow-packet-processing/topics/topic-map/security-flow-session-and-error-handling.html",
         file="juniper-srx",
-        note="장비 설정: set security log format sd-syslog (또는 structured-data brief). RT_FLOW 필드는 공식 문서 확인, RT_IDP/RT_SCREEN 키는 확인 필요.",
+        note="장비 설정: set security log format sd-syslog (또는 structured-data brief). RT_FLOW 필드는 공식 문서 확인, RT_IDP/RT_SCREEN 키는 확인 필요. "
+             "v1.2: 보안 로그 외 시스템 로그(UI_*/CHASSISD_*/alarmd/craftd 등)도 juniper-srx:system/other 로 파싱 — UI_LOGIN/LOGOUT→authentication, UI_COMMIT/CONFIGURATION→configuration, UI_CMDLINE→process. UI_* 키 정의는 공식 문서 확인 필요.",
         samples=(
             "<14>1 2026-12-08T09:00:01.188+09:00 srx01 RT_FLOW - RT_FLOW_SESSION_CLOSE [junos@2636.1.1.1.2.40 reason=\"TCP FIN\" source-address=\"10.10.20.33\" source-port=\"50544\" destination-address=\"203.0.113.77\" destination-port=\"443\" service-name=\"junos-https\" nat-source-address=\"203.0.113.251\" nat-source-port=\"50544\" nat-destination-address=\"203.0.113.77\" nat-destination-port=\"443\" protocol-id=\"6\" policy-name=\"trust-to-untrust\" source-zone-name=\"trust\" destination-zone-name=\"untrust\" session-id-32=\"81234\" packets-from-client=\"12\" bytes-from-client=\"2345\" packets-from-server=\"20\" bytes-from-server=\"34567\" elapsed-time=\"15\"] session closed TCP FIN",
             "<14>1 2026-12-08T09:00:02.001+09:00 srx01 RT_FLOW - RT_FLOW_SESSION_DENY [junos@2636.1.1.1.2.40 source-address=\"198.51.100.66\" source-port=\"40555\" destination-address=\"10.10.100.10\" destination-port=\"23\" service-name=\"junos-telnet\" protocol-id=\"6\" icmp-type=\"0\" policy-name=\"default-deny\"] session denied",
+            "<134>1 2026-12-11T13:38:00.702+09:00 EKNOW_FW mgd 97037 UI_COMMIT_PROGRESS [junos@2636.1.1.1.2.135 message=\"commit complete\"] Commit operation in progress: commit complete",
+            "<132>1 2026-12-11T13:48:15.670+09:00 EKNOW_FW alarmd 17816 - - Alarm set: License id=0, color=YELLOW, class=CHASSIS, reason=IDP-SIG(29) usage requires a license",
         )),
     ParserDef(
         id="ahnlab-trusguard", name="AhnLab TrusGuard (형식 미확인)", vendor="ahnlab", device_type="firewall",
