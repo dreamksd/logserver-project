@@ -4,79 +4,173 @@
 #  https://www.juniper.net/documentation/en_US/junos13.1/topics/reference/general/syslog-interpreting-msg-generated-structured-data-format.html
 #  https://www.juniper.net/documentation/us/en/software/junos/flow-packet-processing/topics/topic-map/security-flow-session-and-error-handling.html
 # RT_IDP_ATTACK_LOG_EVENT / RT_SCREEN_* 키 이름은 공식 문서 확인 필요(Syslog Explorer 로그인 필요)
+# v1.2: 보안 로그 외 시스템 로그도 파싱 (실패 태그 미부여)
+#  ① SD 태그(UI_*, CHASSISD_*, SSHD_* 등)  → juniper-srx:system  (UI 로그인/커밋/CLI 는 감사 분류)
+#  ② RFC5424 SD 없음("app pid - - msg")   → juniper-srx:other
+#  ③ BSD 형식("app[pid]: [TAG: ]msg")     → juniper-srx:other
+#  UI_* 키(username/command/remote-address 등)는 실측 샘플 기준 — 전체 키 정의는 공식 문서 확인 필요
 if pid == "juniper-srx" {
-  jm, je = parse_regex(raw0, r'(?P<tag>RT_[A-Z_]+|IDP_[A-Z_]+) \[junos@[0-9.]+ (?P<sd>[^\]]*)\]\s*(?P<msg>.*)$')
+  jm, je = parse_regex(raw0, r'(?P<tag>[A-Z][A-Z0-9_]+) \[junos@[0-9.]+ ?(?P<sd>[^\]]*)\]\s*(?P<msg>.*)$')
   jf = {}
   jperr = "no structured-data"
   if je == null {
     jf, jperr = parse_key_value(string(jm.sd) ?? "", key_value_delimiter: "=", field_delimiter: " ")
+    if jperr != null && strip_whitespace(string(jm.sd) ?? "") == "" { jf = {}; jperr = null }
   }
-  if jperr != null {
-    .tags = push(array(.tags) ?? [], "device_parse_failure")
-  } else {
-    lib_ok = true
+  # 앱/프로세스명 (RFC5424: "app procid msgid ...")
+  ja, jae = parse_regex(ah, r'^(?P<app>\S+) (?P<procid>\S+) ')
+  japp_name = if jae == null { string(ja.app) ?? "" } else { "" }
+  if jperr == null {
     jtag = string(jm.tag) ?? ""
-    .srx = merge(jf, {"tag": jtag})
-    .siem.parser = "juniper-srx"
-    .observer.product = "Junos (SRX)"
-    .event.code = jtag
-    .event.dataset = "juniper.srx"
-    if (string(jm.msg) ?? "") != "" { .message = jm.msg }
-    jsip = string(get(jf, ["source-address"]) ?? "") ?? ""
-    if is_ipv4(jsip) || is_ipv6(jsip) { .source.ip = jsip }
-    jdip = string(get(jf, ["destination-address"]) ?? "") ?? ""
-    if is_ipv4(jdip) || is_ipv6(jdip) { .destination.ip = jdip }
-    jsp = get(jf, ["source-port"]) ?? null
-    if jsp != null { .source.port = to_int(jsp) ?? null }
-    jdp = get(jf, ["destination-port"]) ?? null
-    if jdp != null { .destination.port = to_int(jdp) ?? null }
-    jns = string(get(jf, ["nat-source-address"]) ?? "") ?? ""
-    if is_ipv4(jns) && jns != jsip { .source.nat.ip = jns }
-    jnd = string(get(jf, ["nat-destination-address"]) ?? "") ?? ""
-    if is_ipv4(jnd) && jnd != jdip { .destination.nat.ip = jnd }
-    .rule.name = get(jf, ["policy-name"]) ?? null
-    .network.transport = get(jf, ["protocol-id"]) ?? null
-    japp = get(jf, ["application"]) ?? null
-    if japp == null || japp == "UNKNOWN" { japp = get(jf, ["service-name"]) ?? null }
-    .network.application = japp
-    .observer.ingress.zone = get(jf, ["source-zone-name"]) ?? null
-    .observer.egress.zone = get(jf, ["destination-zone-name"]) ?? null
-    .network.session_id = get(jf, ["session-id-32"]) ?? null
-    ju = string(get(jf, ["username"]) ?? "") ?? ""
-    if ju != "" && ju != "N/A" { .user.name = ju }
-    if starts_with(jtag, "RT_FLOW_SESSION") {
-      .event.category = ["network"]
-      if jtag == "RT_FLOW_SESSION_DENY" {
-        .event.action = "deny"
-        .event.type = ["connection", "denied"]
-      } else if jtag == "RT_FLOW_SESSION_CREATE" {
-        .event.action = "allow"
-        .event.type = ["connection", "start"]
+    if starts_with(jtag, "RT_") || starts_with(jtag, "IDP_") {
+      lib_ok = true
+      jtag = string(jm.tag) ?? ""
+      .srx = merge(jf, {"tag": jtag})
+      .siem.parser = "juniper-srx"
+      .observer.product = "Junos (SRX)"
+      .event.code = jtag
+      .event.dataset = "juniper.srx"
+      if (string(jm.msg) ?? "") != "" { .message = jm.msg }
+      jsip = string(get(jf, ["source-address"]) ?? "") ?? ""
+      if is_ipv4(jsip) || is_ipv6(jsip) { .source.ip = jsip }
+      jdip = string(get(jf, ["destination-address"]) ?? "") ?? ""
+      if is_ipv4(jdip) || is_ipv6(jdip) { .destination.ip = jdip }
+      jsp = get(jf, ["source-port"]) ?? null
+      if jsp != null { .source.port = to_int(jsp) ?? null }
+      jdp = get(jf, ["destination-port"]) ?? null
+      if jdp != null { .destination.port = to_int(jdp) ?? null }
+      jns = string(get(jf, ["nat-source-address"]) ?? "") ?? ""
+      if is_ipv4(jns) && jns != jsip { .source.nat.ip = jns }
+      jnd = string(get(jf, ["nat-destination-address"]) ?? "") ?? ""
+      if is_ipv4(jnd) && jnd != jdip { .destination.nat.ip = jnd }
+      .rule.name = get(jf, ["policy-name"]) ?? null
+      .network.transport = get(jf, ["protocol-id"]) ?? null
+      japp = get(jf, ["application"]) ?? null
+      if japp == null || japp == "UNKNOWN" { japp = get(jf, ["service-name"]) ?? null }
+      .network.application = japp
+      .observer.ingress.zone = get(jf, ["source-zone-name"]) ?? null
+      .observer.egress.zone = get(jf, ["destination-zone-name"]) ?? null
+      .network.session_id = get(jf, ["session-id-32"]) ?? null
+      ju = string(get(jf, ["username"]) ?? "") ?? ""
+      if ju != "" && ju != "N/A" { .user.name = ju }
+      if starts_with(jtag, "RT_FLOW_SESSION") {
+        .event.category = ["network"]
+        if jtag == "RT_FLOW_SESSION_DENY" {
+          .event.action = "deny"
+          .event.type = ["connection", "denied"]
+        } else if jtag == "RT_FLOW_SESSION_CREATE" {
+          .event.action = "allow"
+          .event.type = ["connection", "start"]
+        } else {
+          .event.action = "allow"
+          .event.type = ["connection", "end"]
+          .event.reason = get(jf, ["reason"]) ?? null
+          bc = to_int(get(jf, ["bytes-from-client"]) ?? 0) ?? 0
+          bs = to_int(get(jf, ["bytes-from-server"]) ?? 0) ?? 0
+          .source.bytes = bc
+          .destination.bytes = bs
+          .network.bytes = bc + bs
+          .event.duration = (to_int(get(jf, ["elapsed-time"]) ?? 0) ?? 0) * 1000000000
+        }
+        .log.parser = "juniper-srx:flow"
+      } else if contains(jtag, "IDP") || starts_with(jtag, "RT_SCREEN") {
+        .event.kind = "alert"
+        .event.category = ["intrusion_detection"]
+        .threat.name = get(jf, ["attack-name"]) ?? null
+        .event.action = get(jf, ["action"]) ?? null
+        if .event.action == null && starts_with(jtag, "RT_SCREEN") { .event.action = "drop" }
+        jsev = get(jf, ["threat-severity"]) ?? null
+        if jsev == null { jsev = get(jf, ["severity"]) ?? null }
+        sev_txt = string(jsev) ?? ""
+        .log.parser = if starts_with(jtag, "RT_SCREEN") { "juniper-srx:screen" } else { "juniper-srx:idp" }
       } else {
-        .event.action = "allow"
-        .event.type = ["connection", "end"]
-        .event.reason = get(jf, ["reason"]) ?? null
-        bc = to_int(get(jf, ["bytes-from-client"]) ?? 0) ?? 0
-        bs = to_int(get(jf, ["bytes-from-server"]) ?? 0) ?? 0
-        .source.bytes = bc
-        .destination.bytes = bs
-        .network.bytes = bc + bs
-        .event.duration = (to_int(get(jf, ["elapsed-time"]) ?? 0) ?? 0) * 1000000000
+        .event.category = ["host"]
+        .log.parser = "juniper-srx:other"
       }
-      .log.parser = "juniper-srx:flow"
-    } else if contains(jtag, "IDP") || starts_with(jtag, "RT_SCREEN") {
-      .event.kind = "alert"
-      .event.category = ["intrusion_detection"]
-      .threat.name = get(jf, ["attack-name"]) ?? null
-      .event.action = get(jf, ["action"]) ?? null
-      if .event.action == null && starts_with(jtag, "RT_SCREEN") { .event.action = "drop" }
-      jsev = get(jf, ["threat-severity"]) ?? null
-      if jsev == null { jsev = get(jf, ["severity"]) ?? null }
-      sev_txt = string(jsev) ?? ""
-      .log.parser = if starts_with(jtag, "RT_SCREEN") { "juniper-srx:screen" } else { "juniper-srx:idp" }
     } else {
+      # ① 시스템/감사 로그 (structured-data)
+      lib_ok = true
+      .srx = merge(jf, {"tag": jtag})
+      .siem.parser = "juniper-srx"
+      .observer.product = "Junos (SRX)"
+      .event.code = jtag
+      .event.dataset = "juniper.srx"
+      .event.kind = "event"
+      if japp_name != "" && japp_name != "-" { .process.name = japp_name }
+      if (string(jm.msg) ?? "") != "" { .message = jm.msg }
+      ju = string(get(jf, ["username"]) ?? "") ?? ""
+      if ju == "" { ju = string(get(jf, ["user"]) ?? "") ?? "" }
+      if ju != "" && ju != "N/A" { .user.name = ju }
+      jra = string(get(jf, ["source-address"]) ?? "") ?? ""
+      if jra == "" { jra = string(get(jf, ["remote-address"]) ?? "") ?? "" }
+      if is_ipv4(jra) || is_ipv6(jra) { .source.ip = jra }
+      if includes(["UI_LOGIN_EVENT", "UI_AUTH_EVENT", "UI_DBASE_LOGIN_EVENT"], jtag) {
+        .event.category = ["authentication"]
+        .event.type = ["start"]
+        .event.action = "login"
+        .event.outcome = "success"
+      } else if includes(["UI_LOGOUT_EVENT", "UI_DBASE_LOGOUT_EVENT"], jtag) {
+        .event.category = ["authentication"]
+        .event.type = ["end"]
+        .event.action = "logout"
+      } else if contains(jtag, "LOGIN_FAIL") || contains(jtag, "AUTH_FAIL") || jtag == "SSHD_LOGIN_FAILED" {
+        .event.category = ["authentication"]
+        .event.type = ["start"]
+        .event.action = "login"
+        .event.outcome = "failure"
+      } else if starts_with(jtag, "UI_COMMIT") || starts_with(jtag, "UI_CFG_AUDIT") || starts_with(jtag, "UI_CONFIGURATION") || starts_with(jtag, "UI_LOAD") || starts_with(jtag, "UI_ROLLBACK") {
+        .event.category = ["configuration"]
+        .event.type = ["change"]
+        .event.action = downcase(replace(jtag, "UI_", ""))
+      } else if starts_with(jtag, "UI_CMDLINE") {
+        .event.category = ["process"]
+        .event.type = ["info"]
+        .event.action = "cli-command"
+        jcmd = string(get(jf, ["command"]) ?? "") ?? ""
+        if jcmd != "" { .process.command_line = jcmd }
+      } else {
+        .event.category = ["host"]
+        .event.type = ["info"]
+      }
+      .log.parser = "juniper-srx:system"
+    }
+  } else {
+    # ② RFC5424 SD 없음: "app procid msgid - msg"  ③ BSD: "app[pid]: [TAG: ]msg"
+    jn, jne = parse_regex(ah, r'^(?P<app>\S+) (?P<procid>\S+) (?P<msgid>\S+) - ?(?P<msg>.*)$')
+    jcode = ""
+    jmsg = ""
+    jok = false
+    if jne == null {
+      jok = true
+      japp_name = string(jn.app) ?? ""
+      jmsg = string(jn.msg) ?? ""
+      jmid = string(jn.msgid) ?? "-"
+      jcode = if jmid != "-" { jmid } else { japp_name }
+    } else {
+      jb, jbe = parse_regex(ah, r'^(?P<app>[^\s:\[]+)(?:\[(?P<procid>\d+)\])?: (?:(?P<tag>[A-Z][A-Z0-9_]+): )?(?P<msg>.*)$')
+      if jbe == null {
+        jok = true
+        japp_name = string(jb.app) ?? ""
+        jmsg = string(jb.msg) ?? ""
+        jbt = string(jb.tag) ?? ""
+        jcode = if jbt != "" { jbt } else { japp_name }
+      }
+    }
+    if jok {
+      lib_ok = true
+      .srx = {"app": japp_name, "tag": jcode}
+      .siem.parser = "juniper-srx"
+      .observer.product = "Junos (SRX)"
+      .event.dataset = "juniper.srx"
+      .event.kind = "event"
       .event.category = ["host"]
+      .event.type = ["info"]
+      if jcode != "" { .event.code = jcode }
+      if japp_name != "" && japp_name != "-" { .process.name = japp_name }
+      if jmsg != "" { .message = jmsg }
       .log.parser = "juniper-srx:other"
+    } else {
+      .tags = push(array(.tags) ?? [], "device_parse_failure")
     }
   }
 }
