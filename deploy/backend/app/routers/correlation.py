@@ -155,21 +155,29 @@ def list_alerts(
     time_from: TimeExpr = "now-24h", time_to: TimeExpr = "now",
     status: str | None = Query(None, pattern="^(open|acknowledged|closed|false_positive)$"),
     severity: Severity | None = None, rule_id: str | None = None,
+    technique: str | None = Query(None, pattern=r"^[Tt]\d{4}(\.\d{3})?$",
+                                  description="MITRE 기법/하위 기법 ID (T1110 → T1110 및 T1110.xxx 경보)"),
     page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=500),
 ):
     f: list[dict] = [{"range": {"@timestamp": {"gte": time_from, "lte": time_to}}}]
     if status:
         f.append({"term": {"status": status}})
-    if severity:
-        f.append({"term": {"rule.severity": severity.value}})
     if rule_id:
         f.append({"term": {"rule.id": rule_id}})
+    if technique:
+        t = technique.upper()
+        f.append({"bool": {"should": [{"term": {"threat.technique.id": t}},
+                                      {"term": {"threat.technique.subtechnique.id": t}}],
+                           "minimum_should_match": 1}})
+    body: dict = {"query": {"bool": {"filter": f}}, "sort": [{"@timestamp": "desc"}],
+                  "from": (page - 1) * size, "size": size, "track_total_hits": True,
+                  "aggs": {"by_severity": {"terms": {"field": "rule.severity"}},
+                           "by_status": {"terms": {"field": "status"}}}}
+    # 위험도는 post_filter: 목록만 거르고 by_severity 집계는 전체 위험도 건수 유지 (UI 위험도 칩 필터)
+    if severity:
+        body["post_filter"] = {"term": {"rule.severity": severity.value}}
     res = get_client().search(
-        index=f"{get_settings().alerts_prefix}-*", ignore_unavailable=True, allow_no_indices=True,
-        body={"query": {"bool": {"filter": f}}, "sort": [{"@timestamp": "desc"}],
-              "from": (page - 1) * size, "size": size, "track_total_hits": True,
-              "aggs": {"by_severity": {"terms": {"field": "rule.severity"}},
-                       "by_status": {"terms": {"field": "status"}}}})
+        index=f"{get_settings().alerts_prefix}-*", ignore_unavailable=True, allow_no_indices=True, body=body)
     aggs = res.get("aggregations", {})
     return {
         "total": res["hits"]["total"]["value"],
@@ -177,6 +185,67 @@ def list_alerts(
                     for k in ("by_severity", "by_status")},
         "alerts": [{"id": h["_id"], "index": h["_index"], **h["_source"]} for h in res["hits"]["hits"]],
     }
+
+
+@router.get("/alerts/{alert_id}/logs", summary="경보 관련 로그 (근거 이벤트 + 같은 그룹 키·탐지 구간 로그)")
+def alert_logs(alert_id: str, size: int = Query(50, ge=1, le=200)):
+    """evidence: 경보 저장 시 기록한 근거 이벤트(최대 5건, sequence 는 단계별).
+    related : 룰 검색 조건 + 경보 그룹 키(group.fields) + 탐지 구간(match.first_seen~last_seen) 으로 다시 검색한 로그."""
+    from ..services.query_builder import build_query
+    c = get_client()
+    res = c.search(index=f"{get_settings().alerts_prefix}-*", ignore_unavailable=True, allow_no_indices=True,
+                   body={"size": 1, "query": {"ids": {"values": [alert_id]}}})
+    hits = res["hits"]["hits"]
+    if not hits:
+        raise HTTPException(404, "alert not found")
+    a = hits[0]["_source"]
+    ev = [e for e in (a.get("evidence") or []) if isinstance(e, dict) and e.get("index") and e.get("id")][:20]
+    evidence: list[dict] = []
+    if ev:
+        r = c.mget(body={"docs": [{"_index": e["index"], "_id": e["id"]} for e in ev]})
+        evidence = [{"index": d["_index"], "id": d["_id"], "source": d.get("_source", {})}
+                    for d in r.get("docs", []) if d.get("found")]
+    m = a.get("match") or {}
+    gf = {k: v for k, v in ((a.get("group") or {}).get("fields") or {}).items() if v not in (None, "")}
+    related: dict = {"available": False, "reason": None, "logs": [], "total": 0}
+    rule = None
+    rid = (a.get("rule") or {}).get("id")
+    if rid:
+        try:
+            rule = _get(rid)
+        except HTTPException:
+            related["reason"] = "룰이 삭제되어 관련 로그 재검색 불가 (근거 이벤트만 표시)"
+    else:
+        related["reason"] = "외부 경보(룰 정보 없음) — 근거 이벤트만 표시"
+    t_from, t_to = m.get("first_seen"), m.get("last_seen") or m.get("first_seen")
+    if rule and (t_from or t_to):
+        tf = rule.time_field
+        specs: list[tuple] = []
+        if rule.type == "threshold" and rule.threshold:
+            specs.append((rule.index, rule.threshold.query, rule.threshold.filters, rule.threshold.dsl))
+        elif rule.type == "sequence" and rule.sequence:
+            specs += [(st.index or rule.index, st.query, st.filters, st.dsl) for st in rule.sequence.steps]
+        else:
+            specs.append((rule.index, None, [], None))   # 내장 로직: 그룹 키·구간만으로 검색
+        indices = ",".join(sorted({x[0] for x in specs}))
+        should = [build_query(q, flt, tf, None, None, dsl) for _, q, flt, dsl in specs]
+        rng = {"lte": t_to} | ({"gte": t_from} if t_from else {})
+        flt_all: list[dict] = [{"range": {tf: rng}}]
+        flt_all += [{"term": {k: v}} for k, v in gf.items()]
+        body = {"size": size, "sort": [{tf: "desc"}], "track_total_hits": True,
+                "query": {"bool": {"filter": flt_all, "should": should, "minimum_should_match": 1}}}
+        try:
+            rr = c.search(index=indices, body=body, ignore_unavailable=True, allow_no_indices=True)
+            related.update(available=True, index=indices, time_from=t_from, time_to=t_to, group_fields=gf,
+                           note=None if t_from else "탐지 구간 시작 정보 없음(예: 수집 중단 경보) → 마지막 수신 시각 이전 로그",
+                           total=rr["hits"]["total"]["value"],
+                           logs=[{"index": x["_index"], "id": x["_id"], "source": x["_source"]}
+                                 for x in rr["hits"]["hits"]])
+        except Exception as e:  # 인덱스 패턴·필드 매핑 문제 등 — 근거 이벤트는 그대로 반환
+            related["reason"] = f"관련 로그 검색 실패: {str(e)[:200]}"
+    elif rule:
+        related["reason"] = "경보에 탐지 구간(match.first_seen/last_seen) 정보 없음"
+    return {"alert": {"id": alert_id, "index": hits[0]["_index"], **a}, "evidence": evidence, "related": related}
 
 
 @router.patch("/alerts/{alert_id}", summary="알림 상태 변경 (확인/종결/오탐)")

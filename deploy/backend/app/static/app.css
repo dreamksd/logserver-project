@@ -298,3 +298,20 @@ a.tid.strat { background: color-mix(in srgb, var(--ok) 12%, transparent); border
 .rule-search .rs-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 pre.codebox { max-height: 360px; overflow: auto; background: color-mix(in srgb, var(--text) 5%, var(--panel)); border: 1px solid var(--line);
   border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45; white-space: pre; }
+
+/* 경보 상세·위험도 필터 */
+.sev-btn { border: 2px solid transparent; cursor: pointer; font-family: inherit; line-height: 1.4; }
+.sev-btn:hover { filter: brightness(.95); border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+.sev-btn.on { border-color: var(--text); }
+.sev-btn.dim { opacity: .45; }
+.sev-all { background: var(--code); color: var(--text); }
+.al-row { cursor: pointer; }
+.al-row:hover td, .al-row.open td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.al-row.open .al-caret { display: inline-block; transform: rotate(90deg); }
+.al-detail > td { background: var(--bg); padding: 8px 10px; }
+.al-box h4 { margin: 10px 0 4px; font-size: 13px; }
+.al-box .chips { margin: 4px 0; align-items: center; }
+.al-box .events { margin-top: 4px; max-height: 420px; overflow: auto; }
+.mt-detail.wide { width: 620px; }
+.mt-detail .ev-head { grid-template-columns: 1fr; gap: 2px; }
+.mt-detail .al-tbl td { font-size: 12.5px; }

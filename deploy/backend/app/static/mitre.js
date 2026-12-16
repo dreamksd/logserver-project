@@ -1,7 +1,7 @@
 /* 탐지 · MITRE ATT&CK 화면 — 매트릭스(커버리지·경보 히트맵) / 탐지 룰(DET-001~025) / 경보
  * 의존: app.js 의 h(), $, api(), toast(), fmtTime(), fmtNum(), timeRange(), state
  */
-const MT = { loaded: false, view: 'matrix', matrix: null, rules: [], sel: null, onlyCovered: false, q: '' };
+const MT = { loaded: false, view: 'matrix', matrix: null, rules: [], sel: null, onlyCovered: false, q: '', alertSev: '' };
 const SEV_ORDER = { critical: 4, high: 3, medium: 2, low: 1 };
 const SEV_KO = { critical: '심각', high: '높음', medium: '중간', low: '낮음' };
 const ST_KO = { open: '미처리', acknowledged: '확인', closed: '종결', false_positive: '오탐' };
@@ -127,12 +127,108 @@ async function showTechnique(id) {
       h('h4', {}, `MITRE 탐지 전략 (${(d.detection_strategies || []).length})`),
       (d.detection_strategies || []).length ? h('ul', { class: 'mt-subs' }, d.detection_strategies.map(st => h('li', {}, stratLink(st), ' ', st.name)))
         : h('p', { class: 'hint' }, '공식 Detection Strategy 없음'),
-      h('p', {}, `기간 내 경보 ${d.alerts}건`),
+      d.alerts ? h('div', { id: 'mtTechAlerts' }, h('h4', {}, `기간 내 경보 (${d.alerts})`), h('p', { class: 'hint' }, '경보 불러오는 중…'))
+        : h('p', { class: 'hint' }, '기간 내 경보 없음'),
       (d.subtechniques || []).length ? [h('h4', {}, `하위 기법 (${d.subtechniques.length})`),
         h('ul', { class: 'mt-subs' }, d.subtechniques.map(s => h('li', { class: covSubs.has(s.id) ? 'cov' : '' },
           techLink(s.id), ' ', s.name, s.ko ? h('span', { class: 'hint' }, ` — ${s.ko}`) : '', covSubs.has(s.id) ? ' ✔' : '')))] : '',
       h('p', { class: 'hint' }, `ATT&CK v${d.version} · `, h('a', { href: d.url, target: '_blank', rel: 'noopener' }, '공식 페이지 ↗')));
+    box.classList.toggle('wide', !!d.alerts);
+    if (d.alerts) loadTechAlerts(d.id);
   } catch (e) { box.replaceChildren(h('p', { class: 'err' }, e.message)); }
+}
+
+async function loadTechAlerts(tid) {
+  const sec = $('#mtTechAlerts');
+  if (!sec) return;
+  try {
+    const { time_from, time_to } = timeRange();
+    const res = await api(`/correlation/alerts?technique=${encodeURIComponent(tid)}&time_from=${encodeURIComponent(time_from)}&time_to=${encodeURIComponent(time_to)}&size=50`);
+    if (MT.sel !== tid) return;   // 그 사이 다른 기법 선택
+    sec.replaceChildren(
+      h('h4', {}, `기간 내 경보 (${fmtNum(res.total)})`),
+      h('p', { class: 'hint' }, '경보를 클릭하면 경보 내용과 관련 로그를 표시합니다', res.total > 50 ? ' · 최근 50건' : ''),
+      h('table', { class: 'mini det-tbl al-tbl' }, h('tbody', {}, res.alerts.flatMap(a => alertRow(a, true)))));
+  } catch (e) { sec.replaceChildren(h('h4', {}, '기간 내 경보'), h('p', { class: 'err' }, e.message)); }
+}
+
+/* 경보 행 + 펼침 상세(경보 내용·근거 이벤트·관련 로그). compact: 기법 상세 패널용 */
+function alertIds(a) {
+  const te = a.threat?.technique || {}, sub = te.subtechnique || {};
+  return [...(sub.id || []), ...(te.id || []).filter(t => !(sub.id || []).some(x => x.startsWith(t + '.')))];
+}
+function alertRow(a, compact) {
+  const ncol = compact ? 3 : 6;
+  const det = h('tr', { class: 'al-detail', hidden: true }, h('td', { colspan: ncol }));
+  const toggle = e => {
+    if (e.target.closest('select,a,button,option')) return;
+    det.hidden = !det.hidden;
+    tr.classList.toggle('open', !det.hidden);
+    if (!det.hidden && !det.dataset.loaded) { det.dataset.loaded = '1'; showAlertDetail(a, det.firstChild); }
+  };
+  const tr = compact
+    ? h('tr', { class: 'al-row', onclick: toggle, title: '클릭: 경보 내용·관련 로그' },
+        h('td', { class: 'mono' }, fmtTime(a['@timestamp'])),
+        h('td', {}, sevBadge(a.rule?.severity)),
+        h('td', {}, h('b', {}, a.rule?.code || ''), ' ', a.rule?.name || '', h('div', { class: 'hint' }, a.message || ''),
+          h('span', { class: 'chip' }, ST_KO[a.status || 'open'] || a.status)))
+    : h('tr', { class: 'al-row', onclick: toggle, title: '클릭: 경보 내용·관련 로그' },
+        h('td', { class: 'mono' }, h('span', { class: 'al-caret' }, '▸ '), fmtTime(a['@timestamp'])),
+        h('td', {}, sevBadge(a.rule?.severity)),
+        h('td', {}, h('b', {}, a.rule?.code || ''), ' ', a.rule?.name || ''),
+        h('td', {}, a.message || ''),
+        h('td', {}, alertIds(a).map(t => [techLink(t), ' ']), h('div', { class: 'hint' }, (a.threat?.tactic?.name || []).join(', '))),
+        h('td', {}, h('select', { onchange: e => setAlertStatus(a, e.target.value) },
+          Object.entries(ST_KO).map(([k, v]) => h('option', { value: k, selected: (a.status || 'open') === k }, v)))));
+  return [tr, det];
+}
+
+function logSummary(src) {
+  const g = (o, p) => p.split('.').reduce((x, k) => (x && typeof x === 'object' ? x[k] : undefined), o);
+  const sip = g(src, 'source.ip'), dip = g(src, 'destination.ip');
+  const sp = g(src, 'source.port'), dp = g(src, 'destination.port');
+  const parts = [
+    g(src, 'device.name') || g(src, 'observer.name') || g(src, 'host.name'),
+    g(src, 'event.code') || g(src, 'event.action'),
+    sip || dip ? `${sip || '-'}${sp != null ? ':' + sp : ''} → ${dip || '-'}${dp != null ? ':' + dp : ''}` : null,
+    g(src, 'user.name') ? `user=${g(src, 'user.name')}` : null,
+    g(src, 'siem.action') || null,
+    String(g(src, 'message') || '').slice(0, 160),
+  ];
+  return parts.filter(Boolean).join(' · ');
+}
+function toEvents(list) {
+  return list.map(x => ({ time: x.source?.['@timestamp'], index: x.index, source: x.source,
+    summary: logSummary(x.source || {}), matched_fields: [x.source?.siem?.log_type || x.source?.event?.dataset || ''] }));
+}
+
+async function showAlertDetail(a, cell) {
+  cell.replaceChildren(h('p', { class: 'hint' }, '관련 로그 불러오는 중…'));
+  try {
+    const d = await api(`/correlation/alerts/${encodeURIComponent(a.id)}/logs`);
+    const al = d.alert, m = al.match || {}, gf = al.group?.fields || {}, rel = d.related || {};
+    const hl = Object.values(gf).map(String);
+    cell.replaceChildren(h('div', { class: 'al-box' },
+      h('div', { class: 'chips' },
+        sevBadge(al.rule?.severity),
+        h('span', { class: 'chip' }, `${al.rule?.code || ''} ${al.rule?.name || ''}`.trim()),
+        h('span', { class: 'chip' }, `상태 ${ST_KO[al.status || 'open'] || al.status}`),
+        m.count != null ? h('span', { class: 'chip' }, `매치 ${fmtNum(m.count)}건${m.distinct_count != null ? ` · 고유 ${fmtNum(m.distinct_count)}` : ''}`) : '',
+        m.first_seen ? h('span', { class: 'chip' }, `탐지 구간 ${fmtTime(m.first_seen)} ~ ${fmtTime(m.last_seen)}`) : ''),
+      h('p', {}, al.message || ''),
+      Object.keys(gf).length ? h('div', { class: 'chips' }, h('span', { class: 'hint' }, '그룹 키 (클릭 → 피벗 검색)'),
+        Object.entries(gf).map(([k, v]) => h('a', { class: 'chip accent', href: '#', onclick: e => { e.preventDefault(); pivotTo(String(v)); } }, `${k}=${v}`))) : '',
+      (al.match?.steps || []).length ? h('ol', { class: 'mt-subs' }, al.match.steps.map(st => h('li', {}, `${st.name} · ${fmtTime(st.at)}`))) : '',
+      h('h4', {}, `근거 이벤트 (${d.evidence.length})`),
+      d.evidence.length ? eventList(toEvents(d.evidence), null, hl)
+        : h('p', { class: 'hint' }, '근거 이벤트 없음 (보존 기간 경과로 삭제되었거나 외부 경보)'),
+      h('h4', {}, `관련 로그 (${rel.available ? `${fmtNum(rel.logs.length)} / 전체 ${fmtNum(rel.total)}건` : '-'})`),
+      rel.available ? [
+        h('p', { class: 'hint' }, rel.note ? `${rel.note} · ` : '', `룰 검색 조건 + 그룹 키 + 탐지 구간으로 재검색 · 인덱스 ${rel.index} · 행 클릭: 원본 JSON (값 클릭 → 피벗)`),
+        eventList(toEvents(rel.logs), null, hl)]
+        : h('p', { class: 'hint' }, rel.reason || '관련 로그 없음'),
+      h('details', {}, h('summary', { class: 'hint' }, '경보 원본 JSON'), jsonView(al, hl))));
+  } catch (e) { cell.replaceChildren(h('p', { class: 'err' }, e.message)); }
 }
 
 /* ───────── 탐지 룰 ───────── */
@@ -237,29 +333,26 @@ async function loadDetAlerts() {
   try {
     const { time_from, time_to } = timeRange();
     const st = $('#mtAlertStatus')?.value || '';
-    const res = await api(`/correlation/alerts?time_from=${encodeURIComponent(time_from)}&time_to=${encodeURIComponent(time_to)}&size=200${st ? '&status=' + st : ''}`);
+    const sv = MT.alertSev;
+    const res = await api(`/correlation/alerts?time_from=${encodeURIComponent(time_from)}&time_to=${encodeURIComponent(time_to)}&size=200${st ? '&status=' + st : ''}${sv ? '&severity=' + sv : ''}`);
     const sum = res.summary || {};
+    const all = Object.values(sum.by_severity || {}).reduce((x, y) => x + y, 0);
+    const pick = k => { MT.alertSev = MT.alertSev === k ? '' : k; loadDetAlerts(); };
     box.replaceChildren(
       h('div', { class: 'toolbar' },
         h('label', {}, '상태', h('select', { id: 'mtAlertStatus', onchange: loadDetAlerts },
           h('option', { value: '' }, '전체'), Object.entries(ST_KO).map(([k, v]) => h('option', { value: k, selected: k === st }, v)))),
-        h('span', { class: 'chips' }, Object.entries(sum.by_severity || {}).sort((a, b) => (SEV_ORDER[b[0]] || 0) - (SEV_ORDER[a[0]] || 0))
-          .map(([k, v]) => h('span', { class: `sev sev-${k}` }, `${SEV_KO[k] || k} ${v}`))),
-        h('span', { class: 'hint' }, `총 ${fmtNum(res.total)}건 (최대 200건 표시)`)),
-      h('div', { class: 'tbl-wrap' }, h('table', { class: 'det-tbl' },
+        h('span', { class: 'chips', title: '위험도를 클릭하면 해당 위험도 경보만 표시 (다시 클릭하면 해제)' },
+          h('button', { class: 'sev sev-btn sev-all' + (sv ? '' : ' on'), onclick: () => pick('') }, `전체 ${fmtNum(all)}`),
+          Object.entries(sum.by_severity || {}).sort((a, b) => (SEV_ORDER[b[0]] || 0) - (SEV_ORDER[a[0]] || 0))
+            .map(([k, v]) => h('button', { class: `sev sev-${k} sev-btn${sv === k ? ' on' : sv ? ' dim' : ''}`, onclick: () => pick(k) },
+              `${SEV_KO[k] || k} ${fmtNum(v)}`)),
+          sv && !(sum.by_severity || {})[sv] ? h('button', { class: `sev sev-${sv} sev-btn on`, onclick: () => pick(sv) }, `${SEV_KO[sv] || sv} 0`) : ''),
+        h('span', { class: 'hint' }, `${sv ? `위험도 '${SEV_KO[sv] || sv}' ` : ''}총 ${fmtNum(res.total)}건 (최대 200건 표시) · 행 클릭: 경보 내용·관련 로그`)),
+      h('div', { class: 'tbl-wrap' }, h('table', { class: 'det-tbl al-tbl' },
         h('thead', {}, h('tr', {}, ['시각', '위험도', '룰', '내용', 'MITRE', '상태'].map(t => h('th', {}, t)))),
-        h('tbody', {}, res.alerts.map(a => {
-          const te = a.threat?.technique || {}, sub = te.subtechnique || {};
-          const ids = [...(sub.id || []), ...(te.id || []).filter(t => !(sub.id || []).some(s => s.startsWith(t + '.')))];
-          return h('tr', {},
-            h('td', { class: 'mono' }, fmtTime(a['@timestamp'])),
-            h('td', {}, sevBadge(a.rule?.severity)),
-            h('td', {}, h('b', {}, a.rule?.code || ''), ' ', a.rule?.name || ''),
-            h('td', {}, a.message || ''),
-            h('td', {}, ids.map(t => [techLink(t), ' ']), h('div', { class: 'hint' }, (a.threat?.tactic?.name || []).join(', '))),
-            h('td', {}, h('select', { onchange: e => setAlertStatus(a, e.target.value) },
-              Object.entries(ST_KO).map(([k, v]) => h('option', { value: k, selected: (a.status || 'open') === k }, v)))));
-        })))));
+        h('tbody', {}, res.alerts.length ? res.alerts.flatMap(a => alertRow(a, false))
+          : h('tr', {}, h('td', { colspan: 6, class: 'hint' }, '조건에 맞는 경보가 없습니다'))))));
   } catch (e) { box.replaceChildren(h('p', { class: 'err' }, e.message)); }
 }
 async function setAlertStatus(a, status) {
