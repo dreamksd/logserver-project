@@ -125,7 +125,10 @@ cat > /etc/systemd/system/opensearch.service.d/override.conf <<'EOF'
 [Service]
 LimitMEMLOCK=infinity
 LimitNOFILE=65535
-TimeoutStartSec=300
+# 부팅 직후 디스크 부하로 기동이 5분을 넘을 수 있음 → 900초 + 실패 시 자동 재시도
+TimeoutStartSec=900
+Restart=on-failure
+RestartSec=30
 EOF
 systemctl daemon-reload
 

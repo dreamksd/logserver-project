@@ -136,6 +136,7 @@ systemctl daemon-reload && systemctl enable --now opensearch
 python3 scripts/os-apply.py --dry-run && python3 scripts/os-apply.py
 ```
 
+- `override.conf`는 기동 제한 시간을 900초로 늘리고, 실패하면 30초 뒤 자동 재시도합니다. 236에서 재부팅 직후 300초를 넘겨 OpenSearch가 강제 종료된 뒤 다시 뜨지 않았고, Dashboards도 503이 된 사례(2026-12-30)를 반영했습니다.
 - `os-apply.py`는 236에서 export한 **ingest pipeline 3, component template 5, index template 17, ISM 2, SM 1, snapshot repo, `siem_*` 역할 9, 역할 매핑**을 적용합니다. admin 인증서로 인증하므로 비밀번호가 필요 없습니다.
 - 내부 사용자(`opensearch/api/internalusers_reference.json`)는 비밀번호가 필요해 자동 적용하지 않습니다. 아래 서비스 계정을 만들고 비밀번호를 3단계 파일에 넣으세요.
   - `vector_writer`, `telegraf_writer`, `logplatform_api`, `kibanaserver`
