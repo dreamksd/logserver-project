@@ -44,7 +44,7 @@
 | 2 | 수집(Collection) | Fluent Bit 에이전트, rsyslog 수신, API Poller | 수신, 로컬 버퍼, 원본 아카이브 |
 | 3 | 전달·중계(Forwarding) | 수집 서버 Fluent Bit → Kafka[선택] / Data Prepper HTTP | 백프레셔, 재전송, TLS |
 | 4 | 파싱·정규화 | Data Prepper (Logstash 선택) | Grok/JSON/CSV/KV 파싱, ECS 매핑, GeoIP/TI/자산 Enrichment, 마스킹, 라우팅 |
-| 5 | 저장(Storage) | OpenSearch | 유형별 인덱스, ISM 30일, 스냅샷 |
+| 5 | 저장(Storage) | OpenSearch | 유형별 인덱스, ISM 14일, 스냅샷 |
 | 6 | 상관분석 | Security Analytics Correlation, Python 상관엔진 | 다단계/통계/시퀀스 분석 |
 | 7 | 위협 탐지 | Alerting Monitor, Security Analytics Detector(Sigma) | 실시간 룰 탐지, MITRE 매핑 |
 | 8 | 관제 대시보드 | OpenSearch Dashboards, SOC Portal(선택 UI) | 12개 관제 화면 |

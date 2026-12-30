@@ -310,7 +310,7 @@ gantt
 
 | 항목 | 내용 |
 |---|---|
-| 개발 항목 | 공통 스키마·인덱스 템플릿·alias, ingest pipeline(fingerprint), ISM 30일, 장비별 파서, GeoIP/자산/TI Enrichment, 마스킹, 파싱 실패 처리·재처리 도구 |
+| 개발 항목 | 공통 스키마·인덱스 템플릿·alias, ingest pipeline(fingerprint), ISM 14일, 장비별 파서, GeoIP/자산/TI Enrichment, 마스킹, 파싱 실패 처리·재처리 도구 |
 | 산출물 | 필드 사전(Field Dictionary), 파서 저장소+테스트, 템플릿/ISM JSON, 파싱 품질 대시보드 |
 | 선행 조건 | Phase 2 샘플 로그, 자산 목록(CMDB), GeoIP DB 라이선스 확인 |
 | 완료 기준 | 파싱 성공률 ≥ 99%, 공통 필수 필드 채움률 100%, ISM 자동 삭제 동작 확인 |

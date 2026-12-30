@@ -45,7 +45,7 @@
 | # | 결정 | 이유 | 대안 |
 |---|---|---|---|
 | ADR-01 | 저장 스키마는 ECS, 분류/위험도는 OCSF 개념 차용 | Sigma/Security Analytics 재사용성, 향후 OCSF 연동 | 순수 OCSF(필드명 변환 비용), 자체 스키마 |
-| ADR-02 | 일 단위 인덱스 + ISM 30일 삭제 | 요구 명명규칙 부합, 단순·예측 가능 | Data Stream + Rollover(샤드 크기 균일, Data Prepper 2.13+ 지원) — 클러스터 전환 시 재검토 |
+| ADR-02 | 일 단위 인덱스 + ISM 14일 삭제 | 요구 명명규칙 부합, 단순·예측 가능 | Data Stream + Rollover(샤드 크기 균일, Data Prepper 2.13+ 지원) — 클러스터 전환 시 재검토 |
 | ADR-03 | 원본 아카이브(rsyslog 파일) 우선 기록 | 파서 오류·장애 시 재처리, 무결성 증빙 | Kafka만 사용(보존기간 한계) |
 | ADR-04 | 탐지 엔진 → SOC API 단일 Webhook | 중복제거·우선순위·알림 정책 일원화 | 엔진별 직접 알림 |
 | ADR-05 | Kafka는 선택(중규모 이상 권장) | 1 node 소규모는 Fluent Bit 파일 버퍼 + 아카이브로 충분 | 전 규모 Kafka 필수 |
