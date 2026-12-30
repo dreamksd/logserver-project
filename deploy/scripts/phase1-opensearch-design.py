@@ -201,21 +201,21 @@ req("PUT", "/_index_template/siem-api-reroute", {"index_patterns": ["logs-api-*"
                               "index.number_of_replicas": 0}}})
 
 # ---------- 3. ISM / SM ----------
-step("3. ISM siem-logs-30d / siem-meta-365d, SM siem-daily")
+step("3. ISM siem-logs-14d / siem-meta-365d, SM siem-daily")
 def put_policy(pid, body):
     st, cur = req("GET", f"/_plugins/_ism/policies/{pid}", ok=(200, 404))
     q = f"?if_seq_no={cur['_seq_no']}&if_primary_term={cur['_primary_term']}" if st == 200 else ""
     req("PUT", f"/_plugins/_ism/policies/{pid}{q}", body)
 
-put_policy("siem-logs-30d", {"policy": {
-    "description": "SIEM 로그 30일 보존 (1 node: 논리적 hot/warm) — 설계서 10.3.1",
+put_policy("siem-logs-14d", {"policy": {
+    "description": "SIEM 로그 14일 보존 (1 node: 논리적 hot/warm) — 설계서 10.3.1",
     "default_state": "hot",
     "states": [
         {"name": "hot", "actions": [], "transitions": [{"state_name": "warm", "conditions": {"min_index_age": "2d"}}]},
         {"name": "warm", "actions": [
             {"retry": {"count": 3, "backoff": "exponential", "delay": "10m"}, "read_only": {}},
             {"retry": {"count": 3, "backoff": "exponential", "delay": "30m"}, "force_merge": {"max_num_segments": 1}}],
-         "transitions": [{"state_name": "delete", "conditions": {"min_index_age": "30d"}}]},
+         "transitions": [{"state_name": "delete", "conditions": {"min_index_age": "14d"}}]},
         {"name": "delete", "actions": [{"delete": {}}], "transitions": []}],
     "ism_template": [{"index_patterns": ["fw-*", "security-*", "system-*", "network-*", "app-*",
                                          "unknown-syslog-*", "siem-parse-failed-*", "siem-health-2*"], "priority": 100}]}})  # 날짜형만: siem-health-latest 는 상시 인덱스라 read_only 금지
@@ -228,10 +228,10 @@ put_policy("siem-meta-365d", {"policy": {
     "ism_template": [{"index_patterns": ["siem-alerts-*", "siem-audit-*"], "priority": 100}]}})
 
 st, _ = req("GET", "/_plugins/_sm/policies/siem-daily", ok=(200, 404))
-sm = {"description": "SIEM 일일 스냅샷, 35일 보관 — 설계서 9.6/10.5",
+sm = {"description": "SIEM 일일 스냅샷, 14일 보관 — 설계서 9.6/10.5",
       "creation": {"schedule": {"cron": {"expression": "0 2 * * *", "timezone": "Asia/Seoul"}}},
       "deletion": {"schedule": {"cron": {"expression": "30 3 * * *", "timezone": "Asia/Seoul"}},
-                   "condition": {"max_age": "35d", "min_count": 7}},
+                   "condition": {"max_age": "14d", "min_count": 7}},
       "snapshot_config": {"date_format": "yyyy.MM.dd-HHmm", "timezone": "Asia/Seoul",
                           "indices": "fw-*,security-*,system-*,network-*,app-*,unknown-syslog-*,siem-*,platform-*,.kibana*",
                           "repository": "local-repo", "ignore_unavailable": "true", "include_global_state": "false"}}

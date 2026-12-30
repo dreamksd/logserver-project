@@ -916,5 +916,5 @@ flowchart LR
     E --> F[("정상 인덱스")]
 ```
 
-- 파싱 실패 인덱스 보존: 30일(정상과 동일), 실패율이 1%를 넘는 장비는 일일 점검 대상.
+- 파싱 실패 인덱스 보존: 14일(정상과 동일), 실패율이 1%를 넘는 장비는 일일 점검 대상.
 - 재처리 방법: ① 실패 인덱스에서 `event.original`을 추출해 Data Prepper HTTP source로 재주입하는 Python 스크립트 `reprocess.py`, ② Kafka 보존기간 내라면 consumer group 오프셋을 시점 기준으로 재설정, ③ rsyslog 원본 아카이브 파일 재주입.

@@ -61,7 +61,7 @@ plugins.security.authcz.admin_dn:
 plugins.security.nodes_dn:
   - "CN=siem-os*.corp.local,OU=SOC,O=Corp,C=KR"
 plugins.security.audit.type: internal_opensearch
-# 기본값 security-auditlog-YYYY.MM.dd 는 로그용 security-* 템플릿·ISM(30일)에 걸리므로 이름 변경
+# 기본값 security-auditlog-YYYY.MM.dd 는 로그용 security-* 템플릿·ISM(14일)에 걸리므로 이름 변경
 plugins.security.audit.config.index: "'siem-audit-security-'YYYY.MM.dd"
 plugins.security.enable_snapshot_restore_privilege: true
 plugins.security.check_snapshot_restore_write_privileges: true
@@ -193,7 +193,7 @@ PUT _snapshot/siem-nfs
 }
 ```
 
-Snapshot Management(SM) 정책 — 매일 02:30 KST 생성, 35일 보존:
+Snapshot Management(SM) 정책 — 매일 02:30 KST 생성, 14일 보존:
 
 ```json
 POST _plugins/_sm/policies/siem-daily
@@ -205,7 +205,7 @@ POST _plugins/_sm/policies/siem-daily
   },
   "deletion": {
     "schedule": { "cron": { "expression": "0 5 * * *", "timezone": "Asia/Seoul" } },
-    "condition": { "max_age": "35d", "max_count": 40, "min_count": 7 }
+    "condition": { "max_age": "14d", "max_count": 40, "min_count": 7 }
   },
   "snapshot_config": {
     "date_format": "yyyy-MM-dd-HH:mm",
@@ -225,7 +225,7 @@ POST _plugins/_sm/policies/siem-daily
 
 | 백업 대상 | 방법 | 주기 | 보존 |
 |---|---|---|---|
-| 로그 인덱스 | SM 정책 스냅샷 (증분) | 일 1회 | 35일 |
+| 로그 인덱스 | SM 정책 스냅샷 (증분) | 일 1회 | 14일 |
 | Alerting 모니터/Detector/ISM/대시보드 | Git(Saved Objects export, 모니터 JSON) + 스냅샷(시스템 인덱스는 버전별 복원 제약 확인) | 변경 시 | 영구(Git) |
 | Security 설정 | `securityadmin.sh -backup` | 변경 시 + 주 1회 | 12개월 |
 | PostgreSQL | `pg_dump -Fc` + WAL 아카이브 | 일 1회 | 35일 |
@@ -251,41 +251,41 @@ POST _plugins/_sm/policies/siem-daily
 
 | 인덱스명 (prefix) | 로그 유형 | 주기 | 보존 |
 |---|---|---|---|
-| `fw-paloalto-*` | Palo Alto 방화벽 | 일 | 30일 |
-| `fw-fortigate-*` | FortiGate 방화벽 | 일 | 30일 |
-| `fw-checkpoint-*` | Check Point 방화벽 | 일 | 30일 |
-| `security-ids-*` | IPS/IDS (Suricata, 상용 IPS) | 일 | 30일 |
-| `security-waf-*` | WAF | 일 | 30일 |
-| `security-vpn-*` | IPsec/SSL VPN | 일 | 30일 |
-| `security-av-*` | 백신/EPP | 주 | 30일+ |
-| `security-nac-*` | NAC | 주 | 30일+ |
-| `security-dlp-*` | DLP | 주 | 30일+ |
-| `security-email-*` | 이메일 보안 | 일 | 30일 |
-| `security-webproxy-*` | 웹 보안/프록시 | 일 | 30일 |
-| `system-linux-*` | Linux syslog/secure | 일 | 30일 |
-| `system-linux-audit-*` | Linux auditd | 일 | 30일 |
-| `system-windows-*` | Windows 이벤트/Sysmon | 일 | 30일 |
-| `system-metrics-*` | 자원 사용률 | 일 | 30일(필요 시 7일) |
-| `network-cisco-*` | Cisco 스위치/라우터 | 주 | 30일+ |
-| `network-hpe-*` | HPE 스위치 | 주 | 30일+ |
-| `network-switch-*` | 기타 스위치(벤더 미분리 시) | 주 | 30일+ |
-| `network-lb-*` | L4/L7 | 일 | 30일 |
-| `network-dns-*` | DNS 질의 | 일 | 30일 |
-| `network-dhcp-*` | DHCP | 주 | 30일+ |
-| `app-web-*` | Apache/Nginx | 일 | 30일 |
-| `app-db-*` | DB 감사 | 일 | 30일 |
-| `app-k8s-*` | Kubernetes 감사/컨테이너 | 일 | 30일 |
-| `app-docker-*` | Docker | 일 | 30일 |
-| `app-virt-*` | 가상화 | 주 | 30일+ |
-| `app-cloud-*` | 클라우드 감사 | 일 | 30일 |
-| `app-biz-*` | 업무 애플리케이션 | 일 | 30일 |
-| `unknown-syslog-*` | 미식별 장비 | 일 | 30일 |
+| `fw-paloalto-*` | Palo Alto 방화벽 | 일 | 14일 |
+| `fw-fortigate-*` | FortiGate 방화벽 | 일 | 14일 |
+| `fw-checkpoint-*` | Check Point 방화벽 | 일 | 14일 |
+| `security-ids-*` | IPS/IDS (Suricata, 상용 IPS) | 일 | 14일 |
+| `security-waf-*` | WAF | 일 | 14일 |
+| `security-vpn-*` | IPsec/SSL VPN | 일 | 14일 |
+| `security-av-*` | 백신/EPP | 주 | 14일+ |
+| `security-nac-*` | NAC | 주 | 14일+ |
+| `security-dlp-*` | DLP | 주 | 14일+ |
+| `security-email-*` | 이메일 보안 | 일 | 14일 |
+| `security-webproxy-*` | 웹 보안/프록시 | 일 | 14일 |
+| `system-linux-*` | Linux syslog/secure | 일 | 14일 |
+| `system-linux-audit-*` | Linux auditd | 일 | 14일 |
+| `system-windows-*` | Windows 이벤트/Sysmon | 일 | 14일 |
+| `system-metrics-*` | 자원 사용률 | 일 | 14일 |
+| `network-cisco-*` | Cisco 스위치/라우터 | 주 | 14일+ |
+| `network-hpe-*` | HPE 스위치 | 주 | 14일+ |
+| `network-switch-*` | 기타 스위치(벤더 미분리 시) | 주 | 14일+ |
+| `network-lb-*` | L4/L7 | 일 | 14일 |
+| `network-dns-*` | DNS 질의 | 일 | 14일 |
+| `network-dhcp-*` | DHCP | 주 | 14일+ |
+| `app-web-*` | Apache/Nginx | 일 | 14일 |
+| `app-db-*` | DB 감사 | 일 | 14일 |
+| `app-k8s-*` | Kubernetes 감사/컨테이너 | 일 | 14일 |
+| `app-docker-*` | Docker | 일 | 14일 |
+| `app-virt-*` | 가상화 | 주 | 14일+ |
+| `app-cloud-*` | 클라우드 감사 | 일 | 14일 |
+| `app-biz-*` | 업무 애플리케이션 | 일 | 14일 |
+| `unknown-syslog-*` | 미식별 장비 | 일 | 14일 |
 | `siem-alerts-*` | 탐지 경보(자체 상관엔진 포함) | 월 | 1년[가정] |
-| `siem-parse-failed-*` | 파싱 실패 | 일 | 30일 |
+| `siem-parse-failed-*` | 파싱 실패 | 일 | 14일 |
 | `siem-audit-*` | SOC API/운영자 감사 로그 | 월 | 1년[가정] |
-| `siem-health-*` | 수집 상태 하트비트·EPS | 일 | 30일 |
+| `siem-health-*` | 수집 상태 하트비트·EPS | 일 | 14일 |
 
-> "30일+" = 주간 인덱스는 인덱스 생성 후 30일에 삭제되므로 가장 오래된 데이터는 최대 36일까지 남는다(30일 이상 보존 요건 충족).
+> "14일+" = 주간 인덱스는 인덱스 생성 후 14일에 삭제된다. 주 후반 데이터는 14일을 채우지 못하므로, 주간 인덱스를 도입할 때는 일 단위로 바꾸거나 기간을 늘린다.
 
 ### 10.2 인덱스 템플릿 (Composable Index Template)
 
@@ -437,23 +437,23 @@ PUT _index_template/siem-fw-paloalto
 
 OpenSearch의 수명주기 관리는 **ISM(Index State Management)** 플러그인으로 수행한다(Elasticsearch ILM과 다른 API).
 
-#### 10.3.1 1 node 표준안 — 30일 보존 정책
+#### 10.3.1 1 node 표준안 — 14일 보존 정책
 
 ```mermaid
 stateDiagram-v2
     [*] --> hot: 인덱스 생성(일 단위)
     hot --> warm: min_index_age 2d
-    warm --> delete: min_index_age 30d
+    warm --> delete: min_index_age 14d
     delete --> [*]
     note right of hot: 쓰기/검색\nrefresh 15s
     note right of warm: read_only\nforce_merge 1 segment
 ```
 
 ```json
-PUT _plugins/_ism/policies/siem-logs-30d
+PUT _plugins/_ism/policies/siem-logs-14d
 {
   "policy": {
-    "description": "SIEM 로그 30일 보존 (1 node: 논리적 hot/warm)",
+    "description": "SIEM 로그 14일 보존 (1 node: 논리적 hot/warm)",
     "default_state": "hot",
     "states": [
       {
@@ -469,7 +469,7 @@ PUT _plugins/_ism/policies/siem-logs-30d
           { "retry": { "count": 3, "backoff": "exponential", "delay": "30m" },
             "force_merge": { "max_num_segments": 1 } }
         ],
-        "transitions": [ { "state_name": "delete", "conditions": { "min_index_age": "30d" } } ]
+        "transitions": [ { "state_name": "delete", "conditions": { "min_index_age": "14d" } } ]
       },
       {
         "name": "delete",
@@ -488,7 +488,7 @@ PUT _plugins/_ism/policies/siem-logs-30d
 
 `siem-alerts-*`, `siem-audit-*`는 별도 정책 `siem-meta-365d`(delete 365d)를 적용한다.
 
-> - Security 플러그인 감사 로그의 기본 인덱스명 `security-auditlog-YYYY.MM.dd`는 `security-*` 패턴(로그용 템플릿, `siem-logs-30d`)과 겹쳐 30일 후 삭제된다. 그래서 9.1절에서 `plugins.security.audit.config.index`를 `'siem-audit-security-'YYYY.MM.dd`로 바꾸어 `siem-meta-365d`와 `siem_auditor` 권한(`siem-audit-*`)이 적용되게 한다. SOC API 감사 로그(`siem-audit-YYYY.MM`)와는 이름으로 구분된다.
+> - Security 플러그인 감사 로그의 기본 인덱스명 `security-auditlog-YYYY.MM.dd`는 `security-*` 패턴(로그용 템플릿, `siem-logs-14d`)과 겹쳐 14일 후 삭제된다. 그래서 9.1절에서 `plugins.security.audit.config.index`를 `'siem-audit-security-'YYYY.MM.dd`로 바꾸어 `siem-meta-365d`와 `siem_auditor` 권한(`siem-audit-*`)이 적용되게 한다. SOC API 감사 로그(`siem-audit-YYYY.MM`)와는 이름으로 구분된다.
 > - `ism_template`은 인덱스 `creation_date`가 정책 등록(갱신) 시각 이후인 인덱스에만 자동 적용된다. 기존 데이터를 reindex로 이전하면서 `index.creation_date`를 과거 날짜로 지정한 인덱스는 `POST _plugins/_ism/add/<pattern>`으로 직접 정책을 붙인다. (OpenSearch 3.9.0 테스트 서버 실측)
 
 ISM 운영 명령:
@@ -498,7 +498,7 @@ ISM 운영 명령:
 curl -s -u admin:$PW --cacert ca.crt "https://siem-os01:9200/_plugins/_ism/explain/fw-*?pretty" | head -50
 # 이미 생성된 인덱스에 정책 수동 연결
 curl -s -u admin:$PW --cacert ca.crt -XPOST "https://siem-os01:9200/_plugins/_ism/add/fw-paloalto-2026.12.*" \
-  -H 'Content-Type: application/json' -d '{"policy_id":"siem-logs-30d"}'
+  -H 'Content-Type: application/json' -d '{"policy_id":"siem-logs-14d"}'
 # 실패 인덱스 재시도
 curl -s -u admin:$PW --cacert ca.crt -XPOST "https://siem-os01:9200/_plugins/_ism/retry/fw-paloalto-2026.12.01"
 ```
@@ -510,9 +510,9 @@ curl -s -u admin:$PW --cacert ca.crt -XPOST "https://siem-os01:9200/_plugins/_is
 | 계층 | 1 node 표준안 | 분산 클러스터 | 데이터 | 스토리지 |
 |---|---|---|---|---|
 | **Hot** | 0~2일 인덱스(쓰기 중) | `node.attr.temp: hot` 노드 | 최근 데이터, 탐지 쿼리 집중 | NVMe SSD |
-| **Warm** | 2~30일 인덱스(read-only, 병합) — **동일 노드 내 논리 구분** | `node.attr.temp: warm` 노드, ISM `allocation` 액션으로 이동 | 조사·검색 | SATA SSD 또는 고용량 HDD RAID10 |
-| **Cold(오프라인)** | 30일 초과 — **스냅샷/원본 아카이브**(검색 불가, 필요 시 복원) | 동일 + (선택) Searchable Snapshot(전용 `search` 역할 노드) | 감사·법적 보관 | NFS/MinIO(S3), 테이프 |
-| **Delete** | 30일(온라인), 아카이브 보존 만료 시 | 동일 | — | — |
+| **Warm** | 2~14일 인덱스(read-only, 병합) — **동일 노드 내 논리 구분** | `node.attr.temp: warm` 노드, ISM `allocation` 액션으로 이동 | 조사·검색 | SATA SSD 또는 고용량 HDD RAID10 |
+| **Cold(오프라인)** | 14일 초과 — **스냅샷/원본 아카이브**(검색 불가, 필요 시 복원) | 동일 + (선택) Searchable Snapshot(전용 `search` 역할 노드) | 감사·법적 보관 | NFS/MinIO(S3), 테이프 |
+| **Delete** | 14일(온라인), 아카이브 보존 만료 시 | 동일 | — | — |
 
 클러스터용 ISM warm 전환 액션 예:
 
@@ -523,21 +523,23 @@ curl -s -u admin:$PW --cacert ca.crt -XPOST "https://siem-os01:9200/_plugins/_is
     { "allocation": { "require": { "temp": "warm" }, "wait_for": true } },
     { "force_merge": { "max_num_segments": 1 } },
     { "read_only": {} } ],
-  "transitions": [ { "state_name": "delete", "conditions": { "min_index_age": "30d" } } ] }
+  "transitions": [ { "state_name": "delete", "conditions": { "min_index_age": "14d" } } ] }
 ```
 
-### 10.5 로그 보존기간 설정 — 30일
+### 10.5 로그 보존기간 설정 — 14일
+
+> 2026-12-30 변경: 온라인 보존을 30일에서 14일로, 스냅샷 보존을 35일에서 14일로 줄였다(236 디스크 용량). 삭제는 `min_index_age` 기준이며 ISM이 자동 수행한다. 18장 용량 산정과 샤드 수 표는 30일 기준 계산을 그대로 둔 값이다.
 
 | 데이터 | 온라인(검색) | 오프라인 | 구현 |
 |---|---|---|---|
-| 일반 로그 인덱스 | 30일 | 스냅샷 35일 | ISM `siem-logs-30d` + SM `siem-daily` |
+| 일반 로그 인덱스 | 14일 | 스냅샷 14일 | ISM `siem-logs-14d` + SM `siem-daily` |
 | 원본 아카이브 | 수집 서버 30일 | 백업 서버 1년 이상[선택] | cron gzip/삭제 + rsync |
 | 탐지 경보/티켓 | 1년 | PostgreSQL 백업 | ISM `siem-meta-365d`, DB 보존 정책 |
 | 감사 로그 | 1년 | 스냅샷 | ISM `siem-meta-365d` |
 
 ### 10.6 보존기간 관련 컴플라이언스 검토 [확인 필요]
 
-30일 온라인 보존은 관제(실시간 탐지·단기 조사) 목적에는 일반적으로 충분하나, 다음 규정은 더 긴 보관을 요구할 수 있다. **적용 여부와 기간은 법무/컴플라이언스 부서 확인 후 오프라인 보관 기간을 확정**한다.
+14일 온라인 보존은 단기 관제(실시간 탐지·단기 조사) 목적에는 일반적으로 충분하나, 다음 규정은 더 긴 보관을 요구할 수 있다. **적용 여부와 기간은 법무/컴플라이언스 부서 확인 후 오프라인 보관 기간을 확정**한다.
 
 | 규정(예) | 요지 | 설계 대응 |
 |---|---|---|

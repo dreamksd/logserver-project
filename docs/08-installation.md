@@ -21,7 +21,7 @@
 | 수집 서버 (rsyslog + Fluent Bit [+ Kafka]) | 소규모 | 8 vCPU | 16 GB (Kafka 포함 시 32 GB) | OS 100 GB + 데이터 SSD 1 TB | 10 GbE |
 | 관리 서버 (Dashboards, API, PostgreSQL) | 공통 | 8 vCPU | 32 GB | OS 100 GB + 500 GB SSD | 1~10 GbE |
 | Data Prepper 분리 시 | 3,000 EPS 이상 | 8 vCPU | 16 GB (Heap 8 GB) | 100 GB | 10 GbE |
-| 백업 서버 | 공통 | 4 vCPU | 8 GB | 18장 산정(스냅샷 35일 + 아카이브) | 10 GbE |
+| 백업 서버 | 공통 | 4 vCPU | 8 GB | 18장 산정(스냅샷 14일 + 아카이브) | 10 GbE |
 
 중·대규모 클러스터 사양은 [18장](10-capacity-ha.md#18-용량-및-성능-산정) 참조.
 
@@ -125,7 +125,10 @@ cat > /etc/systemd/system/opensearch.service.d/override.conf <<'EOF'
 [Service]
 LimitMEMLOCK=infinity
 LimitNOFILE=65535
-TimeoutStartSec=300
+# 부팅 직후 디스크 부하로 기동이 5분을 넘을 수 있음 → 900초 + 실패 시 자동 재시도
+TimeoutStartSec=900
+Restart=on-failure
+RestartSec=30
 EOF
 systemctl daemon-reload
 
@@ -157,7 +160,7 @@ curl -s $AUTH -XPUT $OS/_ingest/pipeline/siem-common       -H 'Content-Type: app
 curl -s $AUTH -XPUT $OS/_component_template/siem-settings  -H 'Content-Type: application/json' -d @templates/siem-settings.json
 curl -s $AUTH -XPUT $OS/_component_template/siem-ecs-mappings -H 'Content-Type: application/json' -d @templates/siem-ecs-mappings.json
 curl -s $AUTH -XPUT $OS/_index_template/siem-logs          -H 'Content-Type: application/json' -d @templates/siem-logs.json
-curl -s $AUTH -XPUT $OS/_plugins/_ism/policies/siem-logs-30d -H 'Content-Type: application/json' -d @ism/siem-logs-30d.json
+curl -s $AUTH -XPUT $OS/_plugins/_ism/policies/siem-logs-14d -H 'Content-Type: application/json' -d @ism/siem-logs-14d.json
 curl -s $AUTH -XPUT $OS/_snapshot/siem-nfs                 -H 'Content-Type: application/json' -d @snapshot/siem-nfs.json
 curl -s $AUTH -XPOST $OS/_plugins/_sm/policies/siem-daily  -H 'Content-Type: application/json' -d @snapshot/sm-siem-daily.json
 ```

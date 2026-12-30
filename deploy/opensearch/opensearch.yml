@@ -37,7 +37,7 @@ discovery.type: single-node
 #
 # Path to directory where to store the data (separate multiple locations by comma):
 #
-path.data: /var/lib/opensearch
+path.data: /home/opensearch-data
 #
 # Path to log files:
 #
