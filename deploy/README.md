@@ -248,6 +248,10 @@ cat /root/siem-secrets/<username>.txt               # 초기 비밀번호는 본
 - `scripts/soc-rbac-test.sh`와 `scripts/os-rbac-test.py`는 시험용 임시 계정(`t-*`, `t-os-*`)으로 RBAC를 검증합니다. 236 기준 결과는 SOC 29/29, OS 13/13입니다.
 - 시험이 끝나면 `create-account.py`가 임시 계정을 삭제합니다.
 - 합성 로그가 필요하면 `scripts/loggen.py`와 `scripts/reg-sim-devices.py`를 씁니다. 장비는 `127.0.10.x`, 외부 IP는 RFC 5737 대역입니다.
+  - 생성기는 자동 실행되지 않습니다. 실행할 때만 지정한 건수를 보내고 끝납니다.
+  - 수집·파싱만 확인할 때는 `loggen.py --safe --count 200`을 씁니다. 단건으로 경보가 되는 로그를 뺀 정상 로그만 보냅니다.
+  - `--scenarios`와 옵션 없는 기본 실행은 탐지 룰을 발동시킵니다. 활성화된 Slack 채널로 P2 이상 사고 알림이 나가므로 관제 담당자에게 먼저 알립니다.
+  - 같은 초에 내용까지 같은 로그는 적재할 때 한 건으로 합쳐집니다. 건수는 원본 파일의 고유 줄 수와 비교합니다.
 
 ## 3. 운영 리스크 및 미검증 항목
 
