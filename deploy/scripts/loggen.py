@@ -4,6 +4,7 @@
   python3 siem-loggen.py --count 200                 # 8개 장비 각 200건 (정상 + 위협 혼합)
   python3 siem-loggen.py --vendors pan,fgt --count 50
   python3 siem-loggen.py --scenarios                 # 탐지 검증용 공격 시나리오만 (스캔·무차별 대입·계정 생성 등)
+  python3 siem-loggen.py --safe --count 200          # 경보(Slack 알림)를 만들지 않는 정상 로그만 — 수집·파싱 확인용
   python3 siem-loggen.py --pivot                     # 피벗 검색식 검증용 고정 데이터 60건 (192.0.2.x)
 
 장비(수집 장비 화면에 site=sim 으로 등록):
@@ -313,6 +314,19 @@ NORMAL = {"pan": lambda d: pan_threat(d) if random.random() < 0.12 else pan_traf
           "lnx": lnx_normal, "win": win_normal}
 
 
+def win_safe(dt):
+    u = random.choice(USERS)
+    exe, cmd = random.choice([("notepad.exe", "notepad.exe report.txt"), ("calc.exe", "calc.exe"), ("mspaint.exe", "mspaint.exe")])
+    return win_line(dt, "WIN-SRV01.corp.local", 4688, {"SubjectUserName": u, "SubjectDomainName": "CORP",
+                    "NewProcessName": f"C:\\Windows\\System32\\{exe}", "CommandLine": cmd,
+                    "ParentProcessName": "C:\\Windows\\explorer.exe"}, msg="A new process has been created.")
+
+
+# --safe: 위협 탐지·정책 변경(DET-014)·중요 시스템 로그인(DET-017) 등 단건으로 경보가 되는 종류를 뺀 로그
+SAFE = {"pan": pan_traffic, "fgt": fgt_traffic, "cp": cp_fw, "srx": srx_flow, "tg": tg_fw,
+        "wf": wf_access, "lnx": lnx_normal, "win": win_safe}
+
+
 def scenarios():
     """설계서 11.5 탐지 시나리오 검증용 (DET-001/003/006/011/016/020/021 등)."""
     s = []
@@ -400,10 +414,13 @@ def main():
     ap.add_argument("--vendors", default=",".join(DEV), help="pan,fgt,cp,srx,tg,wf,lnx,win")
     ap.add_argument("--scenarios", action="store_true", help="공격 시나리오만 전송")
     ap.add_argument("--with-scenarios", action="store_true", help="정상 로그 + 공격 시나리오")
+    ap.add_argument("--safe", action="store_true", help="경보를 만들지 않는 정상 로그만 전송 (수집·파싱 확인용)")
     ap.add_argument("--pivot", action="store_true", help="피벗 검색식 검증용 고정 데이터만 전송 (192.0.2.x, 60건)")
     ap.add_argument("--rate", type=float, default=200, help="초당 전송 건수(전체)")
     ap.add_argument("--target", default="127.0.0.1:514")
     a = ap.parse_args()
+    if a.safe and (a.scenarios or a.with_scenarios or a.pivot):
+        ap.error("--safe 는 --scenarios/--with-scenarios/--pivot 과 함께 쓸 수 없습니다")
     host, port = a.target.split(":")
     socks = {}
     for v, ip in DEV.items():
@@ -415,7 +432,7 @@ def main():
     if a.pivot:
         jobs = [j for j in pivot_set() if j[0] in vendors]
     elif not a.scenarios:
-        jobs += [(v, NORMAL[v]) for v in vendors for _ in range(a.count)]
+        jobs += [(v, (SAFE if a.safe else NORMAL)[v]) for v in vendors for _ in range(a.count)]
         random.shuffle(jobs)
     if a.scenarios or a.with_scenarios:
         jobs += [j for j in scenarios() if j[0] in vendors]
